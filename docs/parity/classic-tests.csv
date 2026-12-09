@@ -1,0 +1,312 @@
+path,area,kind,disposition
+tests/apichat/apichat_util.cjs,Chat,chrome,todo
+tests/apichat/compaction.cjs,Chat,chrome,todo
+tests/apichat/conversations.cjs,Chat,chrome,todo
+tests/apichat/errors.cjs,Chat,chrome,todo
+tests/apichat/fallback.cjs,Chat,chrome,todo
+tests/apichat/key_field.cjs,Chat,chrome,todo
+tests/apichat/limits.cjs,Chat,chrome,todo
+tests/apichat/offline_preparation.cjs,Chat,chrome,todo
+tests/apichat/paperswitch.cjs,Chat,chrome,todo
+tests/apichat/preparing_stop.cjs,Chat,chrome,todo
+tests/apichat/sri.cjs,Chat,chrome,todo
+tests/apichat/tools.cjs,Chat,chrome,todo
+tests/apichat/turn.cjs,Chat,chrome,todo
+tests/apichat/uploads.cjs,Chat,chrome,todo
+tests/audit2/browser_util.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/audit2/chat_background_ack.cjs,Chat,chrome,todo
+tests/audit2/chat_delivery.cjs,Chat,chrome,todo
+tests/audit2/chat_failed_send.cjs,Chat,chrome,todo
+tests/audit2/chat_narrow.cjs,Chat,chrome,todo
+tests/audit2/chat_note_ownership.cjs,Chat,chrome,todo
+tests/audit2/chat_note_saves.cjs,Chat,chrome,todo
+tests/audit2/chat_paper_race.cjs,Chat,chrome,todo
+tests/audit2/chat_pending_reload.cjs,Chat,chrome,todo
+tests/audit2/chat_retry_absent.cjs,Chat,chrome,todo
+tests/audit2/chat_retry_preservation.cjs,Chat,chrome,todo
+tests/audit2/definition_failed_rename.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/audit2/definition_remote_snapshot.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/audit2/definition_save_preservation.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/audit2/html_contexts.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/audit2/html_extra_contexts.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/audit2/interest_error_html.cjs,"Interests, People, weekly note",chrome,todo
+tests/audit2/interest_html.cjs,"Interests, People, weekly note",chrome,todo
+tests/audit2/interest_save.cjs,"Interests, People, weekly note",vm,todo
+tests/audit2/library_paging.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/audit2/nearest_cache.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/audit2/nearest_invalidation.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/audit2/new_paper_eligibility.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/audit2/note_draft_back.cjs,Vault and notes,chrome,todo
+tests/audit2/note_transition_errors.cjs,Vault and notes,chrome,todo
+tests/audit2/note_undo_paper.cjs,Vault and notes,chrome,todo
+tests/audit2/note_undo_variants.cjs,Vault and notes,chrome,todo
+tests/audit2/page_copy.cjs,"Offline, Settings, your copies",chrome,todo
+tests/audit2/page_scale.cjs,Reader and Pencil,chrome,todo
+tests/audit2/pdf_load_generation.cjs,Reader and Pencil,chrome,todo
+tests/audit2/phantom_new_pill.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/audit2/reader_continuations.cjs,Chat,chrome,todo
+tests/audit2/reader_focus.cjs,Reader and Pencil,chrome,todo
+tests/audit2/reader_position.cjs,Reader and Pencil,chrome,todo
+tests/audit2/reader_race.cjs,Reader and Pencil,chrome,todo
+tests/audit2/removal_index_write.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/audit2/removal_note_write.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/audit2/removal_remote_notes.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/audit2/span_serialization.cjs,Vault and notes,vm,todo
+tests/audit2/upload_remove.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/audit2/upload_rename_removal.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/audit2/upload_resurrection.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/audit2/upload_revision.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/auditA/test_activity.cjs,"Interests, People, weekly note",vm,todo
+tests/briefs/mutations.cjs,"Shared paper view, pane, Ten questions",other,todo
+tests/briefs/run.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/briefs/save-vm.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/bugs/chrome_focus.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/bugs/mutations.cjs,"Shared paper view, pane, Ten questions",other,todo
+tests/bugs/toast.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/bugs/upload_fixture.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/chatrefs/run.cjs,Chat,chrome,todo
+tests/chatsize/run.cjs,Chat,chrome,todo
+tests/chatsync/bridge.cjs,Chat,chrome,todo
+tests/chatsync/chatsync_util.cjs,Chat,chrome,todo
+tests/chatsync/growth.cjs,Chat,chrome,todo
+tests/chatsync/leaks.cjs,Chat,chrome,todo
+tests/chatsync/legacy_fixture.cjs,Chat,chrome,todo
+tests/chatsync/lifecycle.cjs,Chat,chrome,todo
+tests/chatsync/lifecycle_cases.cjs,Chat,chrome,todo
+tests/chatsync/lock_halfopen.cjs,Chat,chrome,todo
+tests/chatsync/replay.cjs,Chat,chrome,todo
+tests/chatsync/storage.cjs,Chat,chrome,todo
+tests/chatsync/sync.cjs,Chat,chrome,todo
+tests/daily/chrome_daily.cjs,Daily,chrome,todo
+tests/daily/chrome_daily_picker.cjs,Daily,chrome,todo
+tests/daily/chrome_daily_reading.cjs,Daily,chrome,todo
+tests/daily/daily_browser.cjs,Daily,chrome,todo
+tests/daily/daily_harness.cjs,Daily,vm,todo
+tests/daily/test_daily_taste.py,Daily,python,todo
+tests/daily/test_page_daily_actions.cjs,Daily,vm,todo
+tests/daily/test_page_daily_cards.cjs,Daily,vm,todo
+tests/daily/test_page_daily_data.cjs,Daily,vm,todo
+tests/daily/test_page_daily_gestures.cjs,Daily,vm,todo
+tests/daily/test_page_daily_review.cjs,Daily,vm,todo
+tests/daily/test_page_daily_sync.cjs,Daily,vm,todo
+tests/designfix/chrome_designfix.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/designfix2/chrome_designfix2.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/download/run.cjs,"Offline, Settings, your copies",chrome,todo
+tests/edgemenu/chrome_edgemenu.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/filters2/metadata.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/filters2/run.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/folders/browser.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/folders/lifecycle.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/folders/model.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/folders/mutate.cjs,"Uploads, To review, Similar papers",other,todo
+tests/folders/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/folders/revui.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/folders/run.cjs,"Uploads, To review, Similar papers",other,todo
+tests/keyboard_on.cjs,"App shell, sign-in, navigation, return checks",other,todo
+tests/latest/chrome_latest.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/layouta/chrome_layouta.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/layouta/fixture.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/layouta/layouta_page_names.cjs,"Shared paper view, pane, Ten questions",other,todo
+tests/layouta/mutations.cjs,"Shared paper view, pane, Ten questions",other,todo
+tests/layouta/shots.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/listsug/chrome_listsug.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/listsug/chrome_membership.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/listsug/test_page_listsug.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/menuswipe/chrome_menuswipe.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/menuswipe/mutations.cjs,"App shell, sign-in, navigation, return checks",other,todo
+tests/mycopy-join/join.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/benchmark.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/comments.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/delivery.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/eye.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/geometry.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/loading.cjs,"Offline, Settings, your copies",vm,todo
+tests/mycopy/mutations.cjs,"Offline, Settings, your copies",other,todo
+tests/mycopy/privacy.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/queue.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/queue_lifecycle.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/regressions.cjs,"Offline, Settings, your copies",other,todo
+tests/mycopy/review_browser.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/route-fixtures.cjs,"Offline, Settings, your copies",other,todo
+tests/mycopy/run.cjs,"Offline, Settings, your copies",other,todo
+tests/mycopy/setup.cjs,"Offline, Settings, your copies",chrome,todo
+tests/mycopy/ui-fixture.cjs,"Offline, Settings, your copies",chrome,todo
+tests/notesrace/run.cjs,Vault and notes,chrome,todo
+tests/offline/bom_roundtrip.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/chat_offline.cjs,Chat,chrome,todo
+tests/offline/cold_start.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/daily_snapshot.cjs,Daily,chrome,todo
+tests/offline/expiry.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/flag_off.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/install_assets.cjs,"Offline, Settings, your copies",vm,todo
+tests/offline/kept_edges.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/kept_set.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/kept_tabs.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/offline_harness.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/persist_once.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/reader_offline.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/snapshot_failure.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/snapshot_resilience.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/snapshot_tabs.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/state_sync.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/sw_handover.cjs,"Offline, Settings, your copies",chrome,todo
+tests/offline/warm_generation.cjs,"Offline, Settings, your copies",chrome,todo
+tests/pane/chrome_download_binding.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/pane/chrome_fixround.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/pane/chrome_fixround_edges.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/pane/chrome_pane.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/pane/chrome_port.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/pane/chrome_port_review.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/pane/vm_fixround.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/pane/vm_pane.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/pane/vm_port_review.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/pdfkeep/run.cjs,Reader and Pencil,chrome,todo
+tests/pdfsync/cases.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/pdfsync/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/pdfsync/run.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/pdfsync/util.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/pencil/chat_connecting.cjs,Chat,chrome,todo
+tests/pencil/pen_adjust.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_blend.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_guards.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_icons.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_marker.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_pad_scroll.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_review_fixes.cjs,Reader and Pencil,vm,todo
+tests/pencil/pen_tap_click.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_vault_guard.cjs,Vault and notes,chrome,todo
+tests/pencil/pen_written_comment.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pen_written_note.cjs,Reader and Pencil,chrome,todo
+tests/pencil/pencil_util.cjs,Reader and Pencil,chrome,todo
+tests/phase1/browser_config.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase1/browser_startup.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase1/chrome_smoke.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase1/compatibility.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase1/harness/browser.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase1/test_config_parity.py,"App shell, sign-in, navigation, return checks",python,todo
+tests/phase1/test_scripts.py,"App shell, sign-in, navigation, return checks",python,todo
+tests/phase11/test_page_foryou.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase13/test_page_projects.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase13/test_quickread_projects.py,"Lists, directories, Add paper requests",python,todo
+tests/phase13b/test_page_sheet.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/phase13c/chrome_feed.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase13c/feed_harness.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase13c/test_page_feed.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase13d/test_page_pull.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase13d/test_theme.cjs,"For you, Following, Filters, search, ranking",other,todo
+tests/phase13e/chrome_bookmarks.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/phase13e/scale_feed.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase13e/test_page_bookmarks.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase15/b2_page_names.cjs,"Offline, Settings, your copies",other,todo
+tests/phase15/chrome_cache.cjs,"Offline, Settings, your copies",chrome,todo
+tests/phase15/chrome_state.cjs,"Offline, Settings, your copies",chrome,todo
+tests/phase15/test_page_cache.cjs,"Offline, Settings, your copies",vm,todo
+tests/phase15/test_page_state.cjs,"Offline, Settings, your copies",vm,todo
+tests/phase15/test_page_sync.cjs,"Offline, Settings, your copies",vm,todo
+tests/phase15/test_state_fix.py,"Offline, Settings, your copies",python,todo
+tests/phase15/test_state_noop.py,"Offline, Settings, your copies",python,todo
+tests/phase15/test_state_services.py,"Offline, Settings, your copies",python,todo
+tests/phase16/chrome_simple.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase16/p16_world.cjs,"Interests, People, weekly note",vm,todo
+tests/phase16/test_page_activity.cjs,"Interests, People, weekly note",vm,todo
+tests/phase16/test_page_simple.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase17/chrome_controls.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase17/test_page_controls.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase17/test_page_ranking.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase19/chrome_signin.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase19/signin_world.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase19/test_page_signin.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase21/chrome_people.cjs,"Interests, People, weekly note",chrome,todo
+tests/phase21/fixtures/activity_check_phase19.js,"Interests, People, weekly note",other,todo
+tests/phase21/people_page_names.cjs,"Interests, People, weekly note",other,todo
+tests/phase21/test_page_people.cjs,"Interests, People, weekly note",vm,todo
+tests/phase22/chrome_fonts.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase22/chrome_return.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase22/chrome_topbar.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase22/p22_chrome.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase22/return_page_names.cjs,"App shell, sign-in, navigation, return checks",other,todo
+tests/phase22/return_world.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase22/test_page_return.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase24/chrome_requests.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/phase24/test_contract24.py,"Lists, directories, Add paper requests",python,todo
+tests/phase24/test_page_requests.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase25/chrome_lists.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/phase25/definitions_harness.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase25/lists_page_names.cjs,"Lists, directories, Add paper requests",other,todo
+tests/phase25/test_page_definitions.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase25/test_page_lists.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase25b/chrome_taste.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase25b/test_page_taste.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase26/chrome_venues26.cjs,"Lists, directories, Add paper requests",chrome,todo
+tests/phase26/test_page_venues26.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase26d/chrome_labels26d.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase26d/test_page26d.cjs,"For you, Following, Filters, search, ranking",vm,todo
+tests/phase27/chrome_search.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase27/chrome_timing.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase27/search_fixture.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase27/test_page_search.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/phase31/chrome_home.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase31/home_page_names.cjs,"App shell, sign-in, navigation, return checks",other,todo
+tests/phase31/test_page_copy.cjs,"Lists, directories, Add paper requests",vm,todo
+tests/phase31/test_page_home.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase5a/browser_private.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/phase5a/chrome_private.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/phase5a/test_private_server.py,"App shell, sign-in, navigation, return checks",python,todo
+tests/phase8/test_page_topics.cjs,"Interests, People, weekly note",vm,todo
+tests/phase9/test_page_ownership.cjs,"App shell, sign-in, navigation, return checks",vm,todo
+tests/picks/loading_private.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/picks/loading_shapes.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/picks/relevance_card.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/picks/search_fixture.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/picks/search_page.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/picks/search_speed.cjs,"For you, Following, Filters, search, ranking",chrome,todo
+tests/scoutdb4/test_taste4.py,"For you, Following, Filters, search, ranking",python,todo
+tests/scroll/chat.cjs,Chat,chrome,todo
+tests/scroll/routes.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/similar/check_page_reply.mjs,"Uploads, To review, Similar papers",vm,todo
+tests/similar/test_legacy_arxiv_reply.py,"Uploads, To review, Similar papers",python,todo
+tests/simpage/integration.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/simpage/lifecycle.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/simpage/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/simpage/regressions.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/simpage/run.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/skeleton/chrome_skeleton.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/skeleton/fixture.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/skeleton/vm_skeleton.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/small/chrome_abstract_math.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/small/chrome_profile.cjs,"App shell, sign-in, navigation, return checks",chrome,todo
+tests/small/chrome_score_popup.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/small/chrome_scroll_hover.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/small/test_sync_token_header.py,"App shell, sign-in, navigation, return checks",python,todo
+tests/test_build_pages_release.py,"App shell, sign-in, navigation, return checks",python,todo
+tests/textset/run.cjs,"Offline, Settings, your copies",chrome,todo
+tests/tqsec/chrome_loader.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/tqsec/chrome_pending.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/tqsec/chrome_saved_load.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/tqsec/chrome_shots.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/tqsec/chrome_titles.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/tqsec/chrome_tqsec.cjs,"Shared paper view, pane, Ten questions",chrome,todo
+tests/tqsec/vm_refresh.cjs,"Shared paper view, pane, Ten questions",vm,todo
+tests/unlockfirst/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/unlockfirst/run.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/unlockfirst/vm.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/upfix/browser.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/upfix/run.cjs,"Uploads, To review, Similar papers",other,todo
+tests/upfix/vm.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/uploads/browser.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/uploads/fix-round.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/uploads/folder-races.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/uploads/landing.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/uploads/model.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/uploads/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/uploads/read-browser.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/uploads/run.cjs,"Uploads, To review, Similar papers",other,todo
+tests/upregular/fixture.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/upregular/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/upregular/recipe.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/upregular/run.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/upregular/stale-known-fields.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/upsum/mutations.cjs,"Uploads, To review, Similar papers",other,todo
+tests/upsum/regressions.cjs,"Uploads, To review, Similar papers",vm,todo
+tests/upsum/run.cjs,"Uploads, To review, Similar papers",chrome,todo
+tests/walkfix/chrome_walkfix.cjs,"Shared paper view, pane, Ten questions",chrome,todo

@@ -1,0 +1,31 @@
+route,screen,area,classic_source
+(empty),For you,"For you, Following, Filters, search, ranking",applyHash:26969
+#all,For you,"For you, Following, Filters, search, ranking",applyHash:26969
+#following,Following for a private library or For you,"For you, Following, Filters, search, ranking",applyHash:26969
+#daily,Daily for a private owner when enabled or For you,Daily,applyHash:26975
+#lists,Lists,"Lists, directories, Add paper requests",applyHash:26981
+#library,Lists via legacy redirect,"Lists, directories, Add paper requests",retiredHash:26780
+#list/<name>,Personal list or Lists if unavailable,"Lists, directories, Add paper requests",applyHash:26969
+#top,Top Papers,"Lists, directories, Add paper requests",applyHash:26946
+#interest/<name>,Interest papers,"Lists, directories, Add paper requests",applyHash:26930
+#venue/<name>,Venue papers,"Lists, directories, Add paper requests",applyHash:26919
+#venue/<name>/<year>,Venue papers for the year,"Lists, directories, Add paper requests",applyHash:26919
+#interests,Interests and the weekly note,"Interests, People, weekly note",applyHash:26982
+#interests/<subtab>,Interests with the old Topics toggle disabled,"Interests, People, weekly note",applyHash:26961
+#interests/groups,Interests via legacy redirect,"Interests, People, weekly note",retiredHash:26779
+#interests/interests,Interests via legacy redirect,"Interests, People, weekly note",retiredHash:26779
+#people,People for a private library or Interests,"Interests, People, weekly note",retiredHash:26781
+#search,Search with an empty query,"For you, Following, Filters, search, ranking",applyHash:26955
+#search?q=<query>,Search with a decoded query,"For you, Following, Filters, search, ranking",applyHash:26955
+#paper/<id>,Standalone paper,"Shared paper view, pane, Ten questions",applyHash:26868
+#paper/<id>/questions,Standalone paper via legacy redirect,"Shared paper view, pane, Ten questions",applyHash:26875
+#read/<id>,Reader or For you if the paper is missing,Reader and Pencil,applyHash:26829
+#read/<id>/notes,Reader with Notes open,Reader and Pencil,applyHash:26840
+#read/<id>/pdf,Reader with the PDF dialog open,Reader and Pencil,applyHash:26844
+#settings,Settings,"Offline, Settings, your copies",applyHash:26826
+#email,For you via retired Email Digest tab,"For you, Following, Filters, search, ranking",retiredHash:26776
+#latest,For you via retired latest digest,"For you, Following, Filters, search, ranking",retiredHash:26776
+#alert/<name>,For you via retired alert page,"For you, Following, Filters, search, ranking",retiredHash:26776
+#venues,For you via retired Venues tab,"Lists, directories, Add paper requests",retiredHash:26777
+#group/<name>,For you via retired topic page,"Interests, People, weekly note",retiredHash:26778
+(unrecognized hash),For you,"For you, Following, Filters, search, ranking",applyHash:26969
