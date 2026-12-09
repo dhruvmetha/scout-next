@@ -1,4 +1,5 @@
 import { githubReader, type GitHubRequest } from './github';
+import { flushNotes, type NotesVault } from './notes-sync';
 
 const repository = 'dhruvmetha/scholar-dashboard-data';
 const branch = 'main';
@@ -11,7 +12,12 @@ function openSession() {
 }
 
 export function openFixtureLibrary(fixtureGit: GitHubRequest) {
-  return githubReader(fixtureGit, 'example-owner/fixture-library', branch, openSession().signal);
+  const target = { repo: 'example-owner/fixture-library', branch };
+  const { signal } = openSession();
+  return {
+    ...githubReader(fixtureGit, target.repo, branch, signal),
+    flushNotes: (vault: NotesVault) => flushNotes({ ...vault, target, signal, request: fixtureGit }),
+  };
 }
 
 type Inspection = Pick<ReturnType<typeof githubReader>, 'head' | 'readAt'> & { signOut: () => void };

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
-import { fixtureApi, scoutServer } from './scout-server';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { build } from 'vite';
+import { fixtureApi, notesModulePath, scoutServer } from './scout-server';
 
 const paper = 'example-paper-amber';
 const other = 'example-paper-blue';
@@ -27,13 +28,29 @@ declare function nfPut(name: string, record: LocalNote): Promise<unknown>;
 declare function nfAll(): Promise<[string, LocalNote][]>;
 declare function ghNoteRead(name: string, ref?: string): Promise<{ env: Envelope } | null>;
 declare function pushNotes(): Promise<void>;
-declare function saveClassicWhileNextReads(): Promise<void>;
+declare let privateReadFile: (path: string, ...args: unknown[]) => Promise<unknown>;
+declare function saveCompetitor(): Promise<void>;
 
 test.use({ serviceWorkers: 'block' });
 
-test('mixed notes retain both edits', async ({ context }) => {
-  test.fail(true, 'Data Task 9 builds Next notes sync; remove this line when it lands');
-  const server = await scoutServer(context, { 'annotations/_vault.json': JSON.stringify(vault) });
+let notesModule: Buffer;
+test.beforeAll(async () => {
+  const outDir = await mkdtemp('.tmp/mixed-history-');
+  try {
+    await build({
+      configFile: false,
+      publicDir: false,
+      logLevel: 'warn',
+      build: { outDir, lib: { entry: 'src/data/library.ts', formats: ['es'], fileName: 'library' } },
+    });
+    notesModule = await readFile(outDir + '/library.js');
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
+});
+
+for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both edits, ${winner} publishes first`, async ({ context }) => {
+  const server = await scoutServer(context, { 'annotations/_vault.json': JSON.stringify(vault) }, notesModule);
   try {
     const classic = await context.newPage();
     await classic.addInitScript(() => {
@@ -67,12 +84,7 @@ test('mixed notes retain both edits', async ({ context }) => {
 
     const next = await context.newPage();
     await next.goto(server.origin + '/scout-next/');
-    const manifest: unknown = await readFile('dist/.vite/manifest.json', 'utf8').then(JSON.parse, () => ({}));
-    const id = 'src/data/library.ts';
-    const built = typeof manifest === 'object' && manifest !== null && id in manifest ? manifest[id] : null;
-    const file = typeof built === 'object' && built !== null && 'file' in built && typeof built.file === 'string' ? built.file : '';
-    expect(file, 'Task 9 must emit the Next notes data entry').toMatch(/^assets\/[\w.-]+\.js$/);
-    const entry = server.origin + '/scout-next/' + file;
+    const entry = server.origin + notesModulePath;
 
     const classicTime = '2001-02-04T00:00:00.000Z';
     const nextTime = '2001-02-05T00:00:00.000Z';
@@ -103,16 +115,10 @@ test('mixed notes retain both edits', async ({ context }) => {
       ],
     });
 
-    let competing: string | undefined;
-    await next.exposeFunction('saveClassicWhileNextReads', async () => {
-      await classic.evaluate(() => pushNotes());
-      competing = await server.head();
-    });
-
-    const nextRecords = await next.evaluate(async ({ entry, vault, paper, pending }) => {
+    const saveNext = () => next.evaluate(async ({ entry, vault, paper, pending, race, fixtureApi }) => {
       const module: unknown = await import(entry);
-      if (!module || typeof module !== 'object' || !('flushNotes' in module) || typeof module.flushNotes !== 'function') {
-        throw new Error('The built Next data entry must export flushNotes(session)');
+      if (!module || typeof module !== 'object' || !('openFixtureLibrary' in module) || typeof module.openFixtureLibrary !== 'function') {
+        throw new Error('The built Next data entry must open the fixture library');
       }
       const material = await crypto.subtle.importKey('raw', new TextEncoder().encode('example-passphrase'), 'PBKDF2', false, ['deriveKey']);
       const key = await crypto.subtle.deriveKey({
@@ -135,17 +141,20 @@ test('mixed notes retain both edits', async ({ context }) => {
           tx.onabort = () => { reject(tx.error ?? new Error('Could not seed fixture notes')); };
         });
         let raced = false;
-        const request: typeof fetch = async (input, init) => {
-          const req = new Request(input, init);
-          const response = await fetch(req);
-          if (!raced && response.ok && req.method === 'GET' && new URL(req.url).pathname.endsWith('/contents/annotations/' + paper + '.json')) {
+        const request = async (url: string, init?: RequestInit) => {
+          const path = url.replace('https://api.github.com/repos/example-owner/fixture-library', fixtureApi);
+          const response = await fetch(path, init);
+          if (race && !raced && response.ok && new URL(path).pathname.endsWith('/contents/annotations/' + paper + '.json')) {
             raced = true;
-            await response.clone().arrayBuffer();
-            await saveClassicWhileNextReads();
+            await saveCompetitor();
           }
-          return response;
+          return new Response(response.body, { status: response.status, headers: response.headers });
         };
-        await Reflect.apply(module.flushNotes, undefined, [{ key, meta: vault, generation: 0, request }]);
+        const library: unknown = Reflect.apply(module.openFixtureLibrary, undefined, [request]);
+        if (!library || typeof library !== 'object' || !('flushNotes' in library) || typeof library.flushNotes !== 'function') {
+          throw new Error('The fixture library must export the notes command');
+        }
+        await Reflect.apply(library.flushNotes, library, [{ key, meta: vault, generation: new AbortController() }]);
         return await new Promise<unknown>((resolve, reject) => {
           const read = db.transaction('files').objectStore('files').getAll();
           read.onsuccess = () => { resolve(read.result); };
@@ -154,19 +163,68 @@ test('mixed notes retain both edits', async ({ context }) => {
       } finally {
         db.close();
       }
-    }, { entry, vault, paper, pending });
+    }, { entry, vault, paper, pending, race: winner === 'Classic', fixtureApi });
 
+    let competing: string | undefined;
+    let nextRecords: unknown;
+    const before = server.requests.length;
+    if (winner === 'Classic') {
+      await next.exposeFunction('saveCompetitor', async () => {
+        await classic.evaluate(() => pushNotes());
+        competing = await server.head();
+      });
+      nextRecords = await saveNext();
+    } else {
+      await classic.exposeFunction('saveCompetitor', async () => {
+        nextRecords = await saveNext();
+        competing = await server.head();
+      });
+      await classic.evaluate(async (paper) => {
+        const read = privateReadFile;
+        let raced = false;
+        privateReadFile = async (path, ...args) => {
+          const result = await read(path, ...args);
+          if (!raced && path === 'annotations/' + paper + '.json') {
+            raced = true;
+            await saveCompetitor();
+          }
+          return result;
+        };
+        try {
+          await pushNotes();
+        } finally {
+          privateReadFile = read;
+        }
+      }, paper);
+    }
+
+    const race = server.requests.slice(before);
+    const tip = await server.head();
     expect(competing).toBeDefined();
     expect(competing).not.toBe(initial);
-    for (const name of [paper + '.json', '_index.json']) {
-      expect(server.requests.filter((r) => r.client === next && r.path === '/contents/annotations/' + name).map((r) => r.ref))
-        .toEqual([initial, competing]);
+    const first = winner === 'Classic' ? classic : next;
+    const second = first === classic ? next : classic;
+    for (const [client, heads] of [[first, [initial]], [second, [initial, competing]]] as const) {
+      for (const name of [paper + '.json', '_index.json']) {
+        expect(race.filter(r => r.client === client && r.path === '/contents/annotations/' + name).map(r => r.ref))
+          .toEqual(heads);
+      }
     }
-    const tip = await server.head();
-    await expect((await server.request(new Request(fixtureApi + '/git/commits/' + tip))).json())
-      .resolves.toMatchObject({ parents: [{ sha: competing }] });
-    expect(server.requests.findLast((r) => r.client === next && r.method === 'PATCH' && r.status === 200)?.body)
-      .toMatchObject({ sha: tip, force: false });
+
+    for (const [client, parent, head] of [[first, initial, competing], [second, competing, tip]] as const) {
+      const commit = await server.request(new Request(fixtureApi + '/git/commits/' + String(head)));
+      await expect(commit.json()).resolves.toMatchObject({ parents: [{ sha: parent }] });
+      const base: unknown = await (await server.request(new Request(fixtureApi + '/git/commits/' + String(parent)))).json();
+      if (!base || typeof base !== 'object' || !('tree' in base)) throw new Error('Missing fixture base tree');
+      expect(base.tree).toMatchObject({ sha: expect.any(String) });
+      const tree = race.findLast(r => r.client === client && r.method === 'POST' && r.path === '/git/trees');
+      expect({ sha: typeof tree?.body === 'object' && tree.body && 'base_tree' in tree.body ? tree.body.base_tree : null })
+        .toEqual(base.tree);
+      expect(race.findLast(r => r.client === client && r.method === 'PATCH' && r.status === 200)?.body)
+        .toMatchObject({ sha: head, force: false });
+    }
+    // Classic publishes recomputed counts in its follow-up index push.
+    if (winner === 'Next') await classic.evaluate(() => pushNotes());
     const final = await classic.evaluate(async (names) => {
       const values = await Promise.all(names.map(async (name) => {
         const value = await ghNoteRead(name);

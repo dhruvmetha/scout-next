@@ -8,12 +8,13 @@ import { fixtureGit } from '../../src/data/fixture-git';
 
 const classicPath = '/scholar-dashboard/';
 const nextPath = '/scout-next/';
+export const notesModulePath = '/__test__/library.js';
 export const fixtureApi = 'https://api.github.com/repos/synthetic/private-papers';
 const papaURL = 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js';
 
 type GitRequest = { client: Page | null; path: string; method: string; ref: string | null; body: unknown; status: number };
 
-export async function scoutServer(context: BrowserContext, files: Record<string, string | Uint8Array>) {
+export async function scoutServer(context: BrowserContext, files: Record<string, string | Uint8Array>, notesModule?: Buffer) {
   const classicRoot = process.env.CLASSIC_ROOT;
   if (!classicRoot) throw new Error('Set CLASSIC_ROOT to the frozen r49 Classic checkout');
   const baseline: unknown = JSON.parse(await readFile('docs/parity/classic-baseline.json', 'utf8'));
@@ -32,7 +33,7 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
     'groups_database.csv': 'group_name|status|description|display_order|date_added|notes\n',
     ...files,
   });
-  const assets = new Map([
+  const assets = new Map<string, { body: Buffer; type: string }>([
     [classicPath, { body: index, type: 'text/html' }],
     ...await Promise.all(Object.entries({
       'scholar_config.js': 'text/javascript', 'manifest.webmanifest': 'application/manifest+json',
@@ -47,14 +48,15 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
         focus: 'Paper models.', group_aliases: {}, venues: [] },
     }).map(([name, config]) => [classicPath + name, { body: Buffer.from(JSON.stringify(config)), type: 'application/json' }] as const),
   ]);
+  if (notesModule) assets.set(notesModulePath, { body: notesModule, type: 'text/javascript' });
   const http = createServer();
   http.on('request', (req, res) => {
     void (async () => {
       const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-      const classic = assets.get(path);
-      if (req.method === 'GET' && classic) {
-        res.writeHead(200, { 'content-type': classic.type });
-        res.end(classic.body);
+      const asset = assets.get(path);
+      if (req.method === 'GET' && asset) {
+        res.writeHead(200, { 'content-type': asset.type });
+        res.end(asset.body);
         return;
       }
       const next = path === nextPath ? 'index.html' : /^\/scout-next\/(assets\/[\w.-]+)$/.exec(path)?.[1];
