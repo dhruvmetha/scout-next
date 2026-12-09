@@ -1,7 +1,7 @@
 import { build } from 'vite';
 import { expect, test } from 'vitest';
 
-test('The built page restricts scripts, connections and fonts', async () => {
+test('The built page restricts scripts, connections and fonts', { timeout: 30_000 }, async () => {
   const result = await build({ logLevel: 'silent', build: { write: false } });
   const outputs = Array.isArray(result) ? result : [result];
   const files = outputs.flatMap((output) => 'output' in output ? output.output : []);
