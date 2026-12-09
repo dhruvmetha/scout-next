@@ -1,3 +1,4 @@
+import { isRecord } from '../json';
 import {
   mergeReviewFolders,
   mergeUploadBrief,
@@ -57,7 +58,6 @@ export type NotesIndex = Row & {
 };
 
 const wordJoiner = '\u2060';
-const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isString = (value: unknown) => typeof value === 'string';
 const isFlag = (value: unknown) => typeof value === 'boolean';
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -82,11 +82,11 @@ function isArrayOf<T>(value: unknown, test: (value: unknown) => value is T): val
 function isMapOf<T>(
   value: unknown, key: (name: string) => boolean, test: (value: unknown) => value is T,
 ): value is Record<string, T> {
-  return isRow(value) && Object.entries(value).every(([name, row]) => key(name) && test(row));
+  return isRecord(value) && Object.entries(value).every(([name, row]) => key(name) && test(row));
 }
 
 function isItem(value: unknown): value is Item {
-  return isRow(value) && isItemId(value.id) && optional(value.created, isString) && optional(value.updated, isString);
+  return isRecord(value) && isItemId(value.id) && optional(value.created, isString) && optional(value.updated, isString);
 }
 
 function isStroke(value: unknown): value is Stroke {
@@ -97,12 +97,12 @@ function isStroke(value: unknown): value is Stroke {
 }
 
 function isHand(value: unknown): value is Hand {
-  return isRow(value) && isFiniteNumber(value.h) && value.h > 0 && optional(value.px, isCount)
+  return isRecord(value) && isFiniteNumber(value.h) && value.h > 0 && optional(value.px, isCount)
     && isArrayOf(value.strokes, isStroke) && new Set(value.strokes.map(stroke => stroke.id)).size === value.strokes.length;
 }
 
 function isUploadRow(value: unknown): value is Row {
-  return isRow(value)
+  return isRecord(value)
     && ['title', 'fp', 'contentHash', 'added', 'updated', 'folderAt', 'doneAt', 'toReadAt', 'readAt']
       .every(field => optional(value[field], isString))
     && ['deleted', 'done', 'toRead', 'read'].every(field => optional(value[field], isFlag))
@@ -110,7 +110,7 @@ function isUploadRow(value: unknown): value is Row {
 }
 
 function isSimilar(value: unknown): value is Similar {
-  return isRow(value) && (value.state === 'waiting' || value.state === 'done' || value.state === 'failed')
+  return isRecord(value) && (value.state === 'waiting' || value.state === 'done' || value.state === 'failed')
     && optional(value.at, isString) && optional(value.attempts, isFiniteNumber);
 }
 
@@ -119,7 +119,7 @@ function hasHand(annotation: Annotation): boolean {
 }
 
 export function readPaperNotes(name: string, value: unknown): PaperNotes {
-  if (!isRow(value) || value.v !== 1 || !isPaperId(value.id) || name !== value.id + '.json'
+  if (!isRecord(value) || value.v !== 1 || !isPaperId(value.id) || name !== value.id + '.json'
     || !isMapOf(value.deleted, isItemId, isString)
     || !optional(value.notes, isString) || !optional(value.notesUpdated, isString)
     || !optional(value.entries, (items): items is Entry[] =>
@@ -134,9 +134,9 @@ export function readPaperNotes(name: string, value: unknown): PaperNotes {
       && anno.rects.length > 0 && optional(anno.hand, isHand))
     || !optional(value.ink, (items): items is Ink[] =>
       isArrayOf(items, (stroke): stroke is Ink => isStroke(stroke) && isPage(stroke.page)))
-    || !(value.pdf === null || value.pdf === undefined || isRow(value.pdf)
+    || !(value.pdf === null || value.pdf === undefined || isRecord(value.pdf)
       && optional(value.pdf.fp, isStringOrNull) && optional(value.pdf.url, isStringOrNull))
-    || !optional(value.uploadReview, isUploadRow) || !optional(value.uploadBrief, isRow)
+    || !optional(value.uploadReview, isUploadRow) || !optional(value.uploadBrief, isRecord)
     || !optional(value.uploadSimilar, isSimilar)) {
     throw new Error('Invalid decrypted paper notes');
   }
@@ -219,23 +219,23 @@ export function indexCounts(notes: PaperNotes) {
 }
 
 export function readNotesIndex(value: unknown): NotesIndex {
-  if (!isRow(value) || value.v !== 1 || !optional(value.colorsUpdated, isString)
+  if (!isRecord(value) || value.v !== 1 || !optional(value.colorsUpdated, isString)
     || !isMapOf(value.papers, isPaperId, (row): row is Counts =>
-      isRow(row) && optional(row.updated, isString) && ['h', 'c', 'g', 'd'].every(key => optional(row[key], isCount)))
+      isRecord(row) && optional(row.updated, isString) && ['h', 'c', 'g', 'd'].every(key => optional(row[key], isCount)))
     || !optional(value.colors, (colors): colors is Record<string, string> => isMapOf(colors, isColorName, isString))
     || !optional(value.reading, (reading): reading is Record<string, Reading> =>
       isMapOf(reading, isPaperId, (row): row is Reading =>
-        isRow(row) && optional(row.at, isString) && optional(row.dev, isString) && optional(row.done, isFlag)
+        isRecord(row) && optional(row.at, isString) && optional(row.dev, isString) && optional(row.done, isFlag)
         && optional(row.pages, isCount) && (row.pos === undefined || isFiniteNumber(row.pos) && row.pos >= 1)))
     || !optional(value.lists, (lists): lists is Record<string, ListMetadata> =>
       isMapOf(lists, name => name !== '', (row): row is ListMetadata =>
-        isRow(row) && optional(row.created, isString) && optional(row.at, isString) && optional(row.deleted, isFlag)))
+        isRecord(row) && optional(row.created, isString) && optional(row.at, isString) && optional(row.deleted, isFlag)))
     || !optional(value.uploads, (uploads): uploads is Uploads =>
       isMapOf(uploads, isPaperId, (row): row is Uploads[string] =>
         isUploadRow(row) && optional(row.titleAt, isString) && optional(row.renamed, isFlag)
-        && optional(row.brief, isRow) && optional(row.similar, isSimilar)
-        && (row.lists == null || isRow(row.lists) && Object.values(row.lists).every(entry =>
-          isRow(entry) && isFlag(entry.on) && isString(entry.at) && optional(entry.listId, isString)))))) {
+        && optional(row.brief, isRecord) && optional(row.similar, isSimilar)
+        && (row.lists == null || isRecord(row.lists) && Object.values(row.lists).every(entry =>
+          isRecord(entry) && isFlag(entry.on) && isString(entry.at) && optional(entry.listId, isString)))))) {
     throw new Error('Invalid decrypted notes index');
   }
   return {

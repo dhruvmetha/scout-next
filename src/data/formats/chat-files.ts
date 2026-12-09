@@ -1,4 +1,6 @@
 import { canonicalJson } from '../canonical-json';
+import { hex } from '../git-blob';
+import { isRecord } from '../json';
 import { decryptJson, encryptJson } from '../vault';
 
 type ChatIdentity = { target: string; vaultId: string; paper: string };
@@ -29,10 +31,6 @@ const turnFields = new Set([
   'source', 'sourceId', 'model', 'user', 'assistant', 'images', 'status',
 ]);
 const encoder = new TextEncoder();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function isId(value: unknown): value is string {
   return typeof value === 'string' && chatIdPattern.test(value);
@@ -186,7 +184,7 @@ export function canAcknowledgeChatOutbox(current: unknown, publishedRevision: nu
 
 async function chatHash(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(canonicalJson(value)));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return hex(new Uint8Array(digest));
 }
 
 function validateRuntimeRow(row: unknown, identity: ChatIdentity, chatId: string): asserts row is Record<string, unknown> {

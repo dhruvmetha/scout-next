@@ -1,5 +1,6 @@
 import type { githubReader } from '../github';
-import { isCount, isLibraryId, isObject, isSha256, isStamp, readObject, sha256 } from './worker-files';
+import { isRecord } from '../json';
+import { isCount, isLibraryId, isSha256, isStamp, readObject, sha256 } from './worker-files';
 
 const indexPath = 'briefs/_index.json';
 const indexCap = 2 * 1024 * 1024;
@@ -35,12 +36,59 @@ function isBriefText(value: unknown): value is string {
     && !/(?![\t\r\n])\p{Cc}/u.test(value);
 }
 
+function malformedBrief(field: string) {
+  return Object.assign(new Error('The brief file is malformed: ' + field), { briefWhy: 'invalid' });
+}
+
+function readBriefSource(source: unknown, upload: boolean) {
+  if (source === null || typeof source !== 'object' || (!upload && Array.isArray(source))
+    || !('url' in source) || typeof source.url !== 'string' || !source.url
+    || !('sha256' in source) || !isSha256(source.sha256)
+    || !('bytes' in source) || !isCount(source.bytes)
+    || !('pages_total' in source) || !isCount(source.pages_total)
+    || !('pages_supplied' in source) || !isCount(source.pages_supplied)
+    || !('chars' in source) || !isCount(source.chars)
+    || !('truncated' in source) || typeof source.truncated !== 'boolean') {
+    throw upload ? malformedBrief('source') : new Error('Invalid brief source');
+  }
+  if (!source.pages_supplied || source.pages_total < source.pages_supplied
+    || source.truncated !== (source.pages_supplied < source.pages_total) || !source.chars || !source.bytes) {
+    throw upload ? malformedBrief('coverage') : new Error('Invalid brief source');
+  }
+  return source;
+}
+
+export function briefFileOK(value: unknown, paper: string) {
+  if (!isRecord(value) || value.schema !== 1) throw malformedBrief('schema');
+  if (value.paper !== paper || !/^up-[0-9a-f]{12}$/.test(paper)) throw malformedBrief('paper');
+  if (!isRecipe(value.recipe)) throw malformedBrief('recipe');
+  for (const field of ['model', 'effort', 'instructions_sha256', 'answered_at', 'title']) {
+    if (typeof value[field] !== 'string') throw malformedBrief(field);
+  }
+  if (!isStamp(value.answered_at)) throw malformedBrief('answered_at');
+  readBriefSource(value.source, true);
+  if (!Array.isArray(value.answers) || value.answers.length !== 10) throw malformedBrief('answers');
+  value.answers.forEach((entry: unknown, index) => {
+    const n = index + 1;
+    if (entry === null || typeof entry !== 'object' || !('n' in entry) || entry.n !== n
+      || !('answer' in entry) || typeof entry.answer !== 'string' || !entry.answer.trim()
+      || !('label' in entry) || typeof entry.label !== 'string' || !entry.label.trim()
+      || !('key' in entry) || typeof entry.key !== 'string') throw malformedBrief('answer ' + String(n));
+    const current = currentQuestions[index];
+    if (value.recipe === currentRecipe && (entry.key !== current?.[0] || entry.label !== current[1])) {
+      throw malformedBrief('label ' + String(n));
+    }
+    if (!isBriefText(entry.answer) || !isBriefText(entry.label)) throw malformedBrief('control characters in ' + String(n));
+  });
+  return value;
+}
+
 function readQuestions(value: unknown, recipe: string) {
   if (!Array.isArray(value) || value.length !== 10) throw new Error('Invalid brief questions');
   const entries: unknown[] = value;
   if (!entries.every((entry, index): entry is Record<string, unknown> & { n: number; key: string; label: string } => {
     const current = currentQuestions[index];
-    return isObject(entry) && entry.n === index + 1 && typeof entry.key === 'string' && isBriefText(entry.label)
+    return isRecord(entry) && entry.n === index + 1 && typeof entry.key === 'string' && isBriefText(entry.label)
       && (recipe !== currentRecipe || (entry.key === current?.[0] && entry.label === current[1]));
   })) throw new Error('Invalid brief question');
   return entries;
@@ -49,18 +97,18 @@ function readQuestions(value: unknown, recipe: string) {
 export function readBriefIndex(bytes: Uint8Array) {
   const doc = readObject(bytes, indexCap);
   const { schema, recipe, built_at, papers } = doc;
-  if (schema !== 1 || !isRecipe(recipe) || !isStamp(built_at) || !isObject(papers)) throw new Error('Invalid brief index');
+  if (schema !== 1 || !isRecipe(recipe) || !isStamp(built_at) || !isRecord(papers)) throw new Error('Invalid brief index');
   const questions = readQuestions(doc.questions, recipe);
   if (recipe === currentRecipe && questions.some(q => Object.keys(q).length !== 3)) {
     throw new Error('Invalid current brief question');
   }
   if (new Set(questions.map(q => q.key)).size !== questions.length) throw new Error('Duplicate brief question');
   const entries = Object.entries(papers).map(([id, entry]) => {
-    if (!isLibraryId(id) || !isObject(entry) || typeof entry.outcome !== 'string'
+    if (!isLibraryId(id) || !isRecord(entry) || typeof entry.outcome !== 'string'
       || !outcomes.includes(entry.outcome) || !isStamp(entry.at)) throw new Error('Invalid brief index entry');
     const { outcome, file } = entry;
     if (file === null && outcome !== 'answered') return [id, { ...entry, outcome, file }] as const;
-    if (!isObject(file) || !isRecipe(file.recipe) || !isSha256(file.sha256) || !isCount(file.bytes) || !file.bytes
+    if (!isRecord(file) || !isRecipe(file.recipe) || !isSha256(file.sha256) || !isCount(file.bytes) || !file.bytes
       || !isStamp(file.at) || typeof file.model !== 'string' || typeof file.effort !== 'string'
       || typeof file.source_url !== 'string' || !isSha256(file.source_sha256)
       || typeof file.truncated !== 'boolean' || typeof file.current !== 'boolean'
@@ -73,16 +121,11 @@ export function readBriefIndex(bytes: Uint8Array) {
 
 export function readBriefAnswer(path: string, bytes: Uint8Array) {
   const doc = readObject(bytes, Infinity);
-  const { paper, recipe, model, effort, instructions_sha256, answered_at, title, source } = doc;
+  const { paper, recipe, model, effort, instructions_sha256, answered_at, title } = doc;
   if (doc.schema !== 1 || !isLibraryId(paper) || path !== briefPath(paper) || !isRecipe(recipe)
     || typeof model !== 'string' || typeof effort !== 'string' || typeof instructions_sha256 !== 'string'
     || !isStamp(answered_at) || typeof title !== 'string') throw new Error('Invalid brief answer');
-  if (!isObject(source) || typeof source.url !== 'string' || !source.url || !isSha256(source.sha256)
-    || !isCount(source.bytes) || !source.bytes || !isCount(source.chars) || !source.chars
-    || !isCount(source.pages_supplied) || !source.pages_supplied || !isCount(source.pages_total)
-    || source.pages_total < source.pages_supplied || source.truncated !== (source.pages_supplied < source.pages_total)) {
-    throw new Error('Invalid brief source');
-  }
+  const source = readBriefSource(doc.source, false);
   const answers = readQuestions(doc.answers, recipe).map(question => {
     if (!isBriefText(question.answer)) throw new Error('Invalid brief answer text');
     return { ...question, answer: question.answer };

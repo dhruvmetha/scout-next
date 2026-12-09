@@ -1,3 +1,6 @@
+import { isRecord } from '../json';
+import { briefFileOK } from './brief-files';
+
 type JsonObject = Record<string, unknown>;
 
 type UploadReview = {
@@ -50,21 +53,17 @@ const reviewFields = [
 ] as const;
 const briefLimits = { headline: 300, summary: 4000, authors: 2000, abstract: 16000, title: 500 };
 
-function object(value: unknown): value is JsonObject {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function date(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
 function validListEntry(name: string, entry: unknown): entry is UploadListEntry {
-  return !!name && name.length <= 200 && object(entry) && typeof entry.on === 'boolean' && date(entry.at)
+  return !!name && name.length <= 200 && isRecord(entry) && typeof entry.on === 'boolean' && date(entry.at)
     && (entry.listId === undefined || (typeof entry.listId === 'string' && !!entry.listId && entry.listId.length <= 1000));
 }
 
 export function validateUploadReview(value: unknown): UploadReview {
-  if (!object(value) || reviewFields.some(([field, stamp, fallback]) => {
+  if (!isRecord(value) || reviewFields.some(([field, stamp, fallback]) => {
     const entry = value[field];
     if (value[stamp] !== undefined && typeof value[stamp] !== 'string') return true;
     if (entry === undefined) return false;
@@ -74,17 +73,15 @@ export function validateUploadReview(value: unknown): UploadReview {
   return value;
 }
 
-export function validateUploadState(
-  name: string, value: unknown, briefFileOK: (data: unknown, paper: string, upload: true) => unknown,
-): UploadState {
+export function validateUploadState(name: string, value: unknown): UploadState {
   const upload = /^upload-state-(up-[0-9a-f]{12})\.json$/.exec(name)?.[1];
-  if (!upload || !object(value) || value.v !== 1 || value.id !== name.slice(0, -5) || value.upload !== upload
+  if (!upload || !isRecord(value) || value.v !== 1 || value.id !== name.slice(0, -5) || value.upload !== upload
     || (value.removed !== undefined && !date(value.removed))
-    || (value.state !== undefined && !object(value.state))) throw new Error('Invalid upload state');
+    || (value.state !== undefined && !isRecord(value.state))) throw new Error('Invalid upload state');
 
   const state: UploadFeatures = {};
   for (const [key, feature] of Object.entries(value.state ?? {})) {
-    if (!/^[a-z][A-Za-z0-9]{0,39}$/.test(key) || !object(feature)) throw new Error('Invalid upload feature');
+    if (!/^[a-z][A-Za-z0-9]{0,39}$/.test(key) || !isRecord(feature)) throw new Error('Invalid upload feature');
     switch (key) {
       case 'review':
         validateUploadReview(feature);
@@ -108,7 +105,7 @@ export function validateUploadState(
         const seen = new Set<number>();
         const papers: unknown[] = feature.papers;
         for (const paper of papers) {
-          if (!object(paper) || typeof paper.paper_id !== 'number' || !Number.isSafeInteger(paper.paper_id)
+          if (!isRecord(paper) || typeof paper.paper_id !== 'number' || !Number.isSafeInteger(paper.paper_id)
             || paper.paper_id < 1 || seen.has(paper.paper_id) || typeof paper.in_library !== 'boolean'
             || !['Very close', 'Close', 'Related'].some(label => label === paper.closeness)
             || typeof paper.title !== 'string' || !paper.title.trim() || paper.title.length > 1000
@@ -140,7 +137,7 @@ export function validateUploadState(
         break;
       case 'questions':
         if (feature.v !== 1 || !date(feature.at)) throw new Error('Invalid upload questions');
-        briefFileOK(feature.data, upload, true);
+        briefFileOK(feature.data, upload);
         break;
     }
     state[key] = feature;
@@ -250,24 +247,24 @@ export function mergeUploads(a?: Record<string, UploadRow> | null, b?: Record<st
 }
 
 export function validateReviewFolders(value: unknown): ReviewFolders {
-  if (!object(value)) throw new Error('Invalid upload review folders');
+  if (!isRecord(value)) throw new Error('Invalid upload review folders');
   const entries = Object.entries(value);
   if (!entries.every((entry): entry is [string, ReviewFolder] => {
     const [id, row] = entry;
-    return folderId.test(id) && object(row) && typeof row.name === 'string' && !!row.name.trim() && row.name.length <= 200
+    return folderId.test(id) && isRecord(row) && typeof row.name === 'string' && !!row.name.trim() && row.name.length <= 200
       && Number.isFinite(row.order) && (row.deleted === undefined || typeof row.deleted === 'boolean')
       && (row.created === undefined || typeof row.created === 'string') && (row.at === undefined || typeof row.at === 'string')
       && Array.isArray(row.names) && row.names.every((name: unknown) => typeof name === 'string' && name.length <= 200)
       && Array.isArray(row.history) && row.history.every((item: unknown) =>
-        object(item) && typeof item.name === 'string' && item.name.length <= 200 && typeof item.at === 'string');
+        isRecord(item) && typeof item.name === 'string' && item.name.length <= 200 && typeof item.at === 'string');
   })) throw new Error('Invalid upload review folder');
   return Object.fromEntries(entries);
 }
 
 export function validateReviewFolderRecord(name: string, value: unknown) {
-  if (name !== folderRecordId + '.json' || !object(value) || value.v !== 1 || value.id !== folderRecordId
+  if (name !== folderRecordId + '.json' || !isRecord(value) || value.v !== 1 || value.id !== folderRecordId
     || !Array.isArray(value.entries) || value.entries.length || !Array.isArray(value.annos) || value.annos.length
-    || !object(value.deleted) || Object.keys(value.deleted).length || (value.pdf !== null && value.pdf !== undefined)) {
+    || !isRecord(value.deleted) || Object.keys(value.deleted).length || (value.pdf !== null && value.pdf !== undefined)) {
     throw new Error('Invalid upload review folder record');
   }
   return {

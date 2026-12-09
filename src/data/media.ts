@@ -1,13 +1,11 @@
+import { isRecord } from './json';
+
 type ReadDataAt = (path: string, head: string) => Promise<Uint8Array | null>;
 type PaperFigure = { n: number; caption: string; src: string };
 type MediaEntry = {
   figure?: PaperFigure & { thumb: string; w: number; h: number };
   video?: { kind: 'file' | 'youtube'; src: string; poster: string; page: string };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function isPaperId(value: string): boolean {
   return /^[\w-][\w.-]*$/.test(value) && !value.startsWith('up-');

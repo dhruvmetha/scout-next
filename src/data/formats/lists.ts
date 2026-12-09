@@ -1,3 +1,5 @@
+import { isRecord } from '../json';
+
 type ListDefinition = {
   name: string;
   names: string[];
@@ -14,10 +16,6 @@ type ListEdit = { was: ListDefinition | null; now: ListDefinition };
 
 export const readingListsPath = 'reading_lists.json';
 const cap = 512 * 1024;
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function validName(name: unknown): name is string {
   return typeof name === 'string' && name.length > 0 && name.trim() === name && !name.includes('|')
@@ -40,9 +38,9 @@ export function readListDefinitions(text: string | null): ListDefinitions {
   const bad = 'Invalid reading lists';
   if (new TextEncoder().encode(text).length > cap) throw new Error(bad);
   const parsed: unknown = JSON.parse(text);
-  if (!record(parsed) || parsed.schema !== 1 || !record(parsed.lists)) throw new Error(bad);
+  if (!isRecord(parsed) || parsed.schema !== 1 || !isRecord(parsed.lists)) throw new Error(bad);
   for (const [id, row] of Object.entries(parsed.lists)) {
-    if (!id || id.length > 1000 || !record(row)) throw new Error(bad);
+    if (!id || id.length > 1000 || !isRecord(row)) throw new Error(bad);
     const { name, names, created, at, interest, interests, deleted, restores } = row;
     if (!validName(name) || !Array.isArray(names) || !names.every(validName) || !names.includes(name)
       || typeof created !== 'string' || !Number.isFinite(Date.parse(created))

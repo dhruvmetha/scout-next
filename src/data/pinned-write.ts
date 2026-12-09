@@ -1,4 +1,5 @@
 import { githubReader, type GitHubRequest } from './github';
+import { isRecord } from './json';
 
 type FileChange = { readonly path: string; readonly content: string };
 type PinnedRead = (path: string) => ReturnType<ReturnType<typeof githubReader>['readAt']>;
@@ -18,10 +19,6 @@ export type PinnedOperation<Baseline, Local> = {
 } | {
   readonly createOnly: FileChange;
 });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function sha(value: unknown) {
   if (typeof value !== 'string' || !/^[0-9a-f]{40}$/.test(value)) throw new Error('Invalid Git SHA');

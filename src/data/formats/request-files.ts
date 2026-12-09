@@ -1,5 +1,6 @@
+import { isRecord } from '../json';
 import {
-  decodeBase64Url, encodeBase64Url, hasKeys, importP256, isCount, isLibraryId, isObject, isStamp, readObject,
+  decodeBase64Url, encodeBase64Url, hasKeys, importP256, isCount, isLibraryId, isStamp, readObject,
   type readSealingKey,
 } from './worker-files';
 
@@ -120,7 +121,7 @@ export function readRequestStatus(path: string, bytes: Uint8Array, request: {
   const { paper, added, existing } = doc;
   if ((paper !== undefined && (!isLibraryId(paper) || paper !== request.paper))
     || (added !== undefined && (!Array.isArray(added) || added.length > 20 || !added.every(
-      (row: unknown) => isObject(row) && isLibraryId(row.id) && typeof row.title === 'string' && row.title.length <= 300,
+      (row: unknown) => isRecord(row) && isLibraryId(row.id) && typeof row.title === 'string' && row.title.length <= 300,
     )))
     || (existing !== undefined && (!Array.isArray(existing) || existing.length > 20 || !existing.every(isLibraryId)))) {
     throw new Error('Invalid status papers');
@@ -174,7 +175,7 @@ export async function openSimilarResponse(
   request: SimilarRequest,
   status: unknown,
 ) {
-  if (!isObject(status) || status.id !== request.id || status.kind !== 'similar' || status.state !== 'done'
+  if (!isRecord(status) || status.id !== request.id || status.kind !== 'similar' || status.state !== 'done'
     || status.reason !== 'sealed') throw new Error('Invalid Similar response status');
   const { iv, ciphertext } = sealedReply(status.sealed, request.key_id);
   const { key, additionalData } = await similarCipher(worker, privateKey, request, 'response');
@@ -185,7 +186,7 @@ export async function openSimilarResponse(
   const seen = new Set<number>();
   const rows: unknown[] = doc.papers;
   const papers = rows.map(row => {
-    if (!isObject(row)) throw new Error('Invalid Similar paper');
+    if (!isRecord(row)) throw new Error('Invalid Similar paper');
     const { paper_id, title, venue, year, url, closeness, in_library, library_row_id } = row;
     if (!isCount(paper_id) || paper_id < 1 || seen.has(paper_id) || typeof title !== 'string' || !title.trim() || title.length > 1000
       || typeof venue !== 'string' || venue.length > 200 || typeof year !== 'string' || year.length > 20

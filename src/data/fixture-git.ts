@@ -1,4 +1,5 @@
 import { gitBlobSha } from './git-blob';
+import { isRecord } from './json';
 
 const raw = 'application/vnd.github.raw+json';
 const encode = new TextEncoder();
@@ -7,10 +8,6 @@ function base64(bytes: Uint8Array) {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(binary).replace(/.{60}/g, '$&\n');
-}
-
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function invalid(message: string) {
@@ -106,7 +103,7 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
     }
 
     const body: unknown = await request.json().catch(() => null);
-    if (!object(body)) return invalid('Expected a JSON object');
+    if (!isRecord(body)) return invalid('Expected a JSON object');
     if ((request.method === 'POST' && route === '/git/blobs') || (request.method === 'PUT' && path)) {
       if (typeof body.content !== 'string' || (request.method === 'POST' && body.encoding !== 'base64')) return invalid('Invalid blob');
       let bytes;
@@ -131,7 +128,7 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
       if (!base || !Array.isArray(body.tree)) return invalid('Invalid base tree or entries');
       const paths = new Map(base);
       for (const entry of body.tree as unknown[]) {
-        if (!object(entry) || typeof entry.path !== 'string' || entry.type !== 'blob' || entry.mode !== '100644') return invalid('Invalid tree entry');
+        if (!isRecord(entry) || typeof entry.path !== 'string' || entry.type !== 'blob' || entry.mode !== '100644') return invalid('Invalid tree entry');
         if (typeof entry.content === 'string') paths.set(entry.path, await blob(encode.encode(entry.content)));
         else if (entry.sha === null) paths.delete(entry.path);
         else if (typeof entry.sha === 'string' && blobs.has(entry.sha)) paths.set(entry.path, entry.sha);

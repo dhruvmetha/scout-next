@@ -1,4 +1,5 @@
-import { gitBlobSha } from '../git-blob';
+import { gitBlobSha, hex } from '../git-blob';
+import { isRecord } from '../json';
 import { decryptJson, encryptJson } from '../vault';
 
 const MiB = 1024 * 1024;
@@ -31,16 +32,8 @@ interface FetchedPdf {
   hash: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function validSize(value: unknown, max: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= max;
-}
-
-function hex(bytes: Uint8Array) {
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function pdfHash(bytes: BufferSource) {

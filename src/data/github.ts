@@ -1,4 +1,5 @@
 import { gitBlobSha } from './git-blob';
+import { isRecord } from './json';
 
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -16,10 +17,6 @@ const contentsRoute = /^\/contents\/([^?]+)\?ref=[0-9a-f]{40}$/;
 const jsonMedia = 'application/vnd.github+json';
 const rawMedia = 'application/vnd.github.raw+json';
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function fileCap(path: string): number | undefined {
   if (path.includes('..')) return;

@@ -1,5 +1,7 @@
 import { canonicalJson } from '../canonical-json';
+import { hex } from '../git-blob';
 import type { GitHubRequest } from '../github';
+import { DuplicateJsonKeyError, isRecord, parseStrictJson } from '../json';
 import { writePinned, type PinnedOperation } from '../pinned-write';
 import { readingListsPath, readListDefinitions, resolveListName } from './lists';
 import { readPaperPair, mergePaperEdits } from './papers';
@@ -41,16 +43,12 @@ function check(condition: unknown): asserts condition {
   if (!condition) throw new Error('Invalid Daily document');
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function array(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
 function exact(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
-  check(record(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)));
+  check(isRecord(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)));
 }
 
 function matches(value: unknown, pattern: RegExp): value is string {
@@ -83,28 +81,21 @@ function sortedUnique(values: readonly string[]): string[] {
   return [...new Set(values)].sort();
 }
 
-function strictJson(text: string, cap: number): unknown {
+function readDailyJson(text: string, cap: number): unknown {
   check(encoder.encode(text).length <= cap);
-  const parsed: unknown = JSON.parse(text);
-  const tokens = text.match(/"(?:\\.|[^"\\])*"|[{}[\]:,]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
-  const stack: (Set<unknown> | null)[] = [];
-  for (const [index, token] of tokens.entries()) {
-    if (token === '{') stack.push(new Set());
-    else if (token === '[') stack.push(null);
-    else if (token === '}' || token === ']') stack.pop();
-    else if (token.startsWith('"')) {
-      if (tokens[index + 1] !== ':') continue;
-      const key: unknown = JSON.parse(token);
-      const seen = stack.at(-1);
-      check(seen && !seen.has(key));
-      seen.add(key);
-    } else check(!/[.eE]/.test(token));
+  let parsed: unknown;
+  try {
+    parsed = parseStrictJson(text);
+  } catch (error) {
+    if (error instanceof DuplicateJsonKeyError) check(false);
+    throw error;
   }
+  check(!/\d[.eE]/.test(text.replace(/"(?:\\.|[^"\\])*"/g, '')));
   return parsed;
 }
 
 export async function readDailyCurrent(text: string) {
-  const doc = strictJson(text, currentCap);
+  const doc = readDailyJson(text, currentCap);
   exact(doc, ['schema', 'day', 'generated_at', 'generation', 'library_commit', 'handled_sha256', 'blocked', 'sections']);
   const { schema, day, generated_at, generation, library_commit, handled_sha256, blocked, sections } = doc;
   check(schema === 1 && validDay(day) && validStamp(generated_at) && matches(generation, hash)
@@ -137,8 +128,7 @@ export async function readDailyCurrent(text: string) {
   };
   const bytes = encoder.encode(canonicalJson(current));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-  if (hex !== generation) throw new Error('Invalid Daily generation');
+  if (hex(new Uint8Array(digest)) !== generation) throw new Error('Invalid Daily generation');
   return { ...current, generation };
 }
 
@@ -148,12 +138,12 @@ function validFlag(value: unknown): value is Flag {
 
 export function readDailyLedger(text: string | null): DailyLedger {
   if (text === null) return { schema: 1, operations: {}, undone: [] };
-  const doc = strictJson(text, ledgerCap);
+  const doc = readDailyJson(text, ledgerCap);
   exact(doc, ['schema', 'operations', 'undone']);
-  check(doc.schema === 1 && record(doc.operations) && array(doc.undone) && doc.undone.every(id => matches(id, uuid)));
+  check(doc.schema === 1 && isRecord(doc.operations) && array(doc.undone) && doc.undone.every(id => matches(id, uuid)));
   const operations: DailyLedger['operations'] = {};
   for (const [id, value] of Object.entries(doc.operations)) {
-    check(matches(id, uuid) && record(value));
+    check(matches(id, uuid) && isRecord(value));
     exact(value, ['paper', 'pool', 'kind', 'at', 'predecessor', 'card', 'delta',
       ...(Object.hasOwn(value, 'predecessors') ? ['predecessors'] : [])]);
     const { paper, pool, kind, at, predecessor, predecessors, card, delta } = value;
@@ -172,7 +162,7 @@ export function readDailyLedger(text: string | null): DailyLedger {
     check(validDay(day) && validText(interest, 400) && matches(card.slot, slot)
       && typeof position === 'number' && Number.isInteger(position) && position >= 0 && position < 10);
     exact(delta, ['fields', 'lists']);
-    check(record(delta.fields) && array(delta.lists));
+    check(isRecord(delta.fields) && array(delta.lists));
     const fields: DailyDecision['delta']['fields'] = {};
     for (const [field, change] of Object.entries(delta.fields)) {
       check(field === 'is_read' || field === 'is_passed');

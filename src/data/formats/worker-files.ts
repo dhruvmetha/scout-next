@@ -1,34 +1,16 @@
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+import { hex } from '../git-blob';
+import { isRecord, parseStrictJson } from '../json';
 
 export function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  return isObject(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+  return isRecord(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 export function readObject(bytes: Uint8Array, cap: number, rejectDuplicates = false) {
   if (bytes.length > cap) throw new Error('Repository file exceeds its size limit');
   const text = decoder.decode(bytes);
-  const doc: unknown = JSON.parse(text);
-  if (!isObject(doc)) throw new Error('Invalid repository document');
-  if (rejectDuplicates) {
-    // JSON.parse discards duplicates, including keys with equivalent escapes.
-    const seen: (Set<string> | null)[] = [];
-    let previous = '';
-    for (const [token] of text.matchAll(/"(?:\\.|[^"\\])*"|[{}[\]:,]/g)) {
-      if (token === '{') seen.push(new Set());
-      else if (token === '[') seen.push(null);
-      else if (token === '}' || token === ']') seen.pop();
-      else if (token === ':' && previous.startsWith('"')) {
-        const key: unknown = JSON.parse(previous);
-        const keys = seen.at(-1);
-        if (typeof key !== 'string' || !keys || keys.has(key)) throw new Error('Duplicate repository field');
-        keys.add(key);
-      }
-      previous = token;
-    }
-  }
+  const doc: unknown = rejectDuplicates && text.trimStart().startsWith('{') ? parseStrictJson(text) : JSON.parse(text);
+  if (!isRecord(doc)) throw new Error('Invalid repository document');
   return doc;
 }
 
@@ -53,7 +35,7 @@ export function isSha256(value: unknown): value is string {
 const encoder = new TextEncoder();
 export async function sha256(value: Uint8Array<ArrayBuffer> | string) {
   const hash = await crypto.subtle.digest('SHA-256', typeof value === 'string' ? encoder.encode(value) : value);
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+  return hex(new Uint8Array(hash));
 }
 
 function isList(value: unknown, cap: number): value is unknown[] {
@@ -140,7 +122,7 @@ export async function readTaste(bytes: Uint8Array, inputs: {
   const { generated_at, feedback_digest, counts, scores } = doc;
   if (!hasKeys(doc, [...Object.keys(tasteFormat), 'generated_at', 'feedback_digest', 'counts', 'scores'])
     || !Object.entries(tasteFormat).every(([key, value]) => doc[key] === value)
-    || !isStamp(generated_at) || !isSha256(feedback_digest) || !hasKeys(counts, ['liked', 'not_for_me']) || !isObject(scores)
+    || !isStamp(generated_at) || !isSha256(feedback_digest) || !hasKeys(counts, ['liked', 'not_for_me']) || !isRecord(scores)
     || !isCount(counts.liked) || !isCount(counts.not_for_me) || Math.max(counts.liked, counts.not_for_me) > 20000) {
     throw new Error('Invalid taste snapshot');
   }

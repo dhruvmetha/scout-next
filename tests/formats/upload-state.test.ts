@@ -12,18 +12,17 @@ const second = '2001-02-04T00:00:00Z';
 const third = '2001-02-05T00:00:00Z';
 const record = { v: 1, id, upload } as const;
 const brief = { v: 1, at: first, headline: 'A paper fold', summary: 'It holds.', authors: 'A. Example', abstract: '', title: 'Folds' };
+const answer = {
+  schema: 1, paper: upload, recipe: 'brief-v1', model: '', effort: '', instructions_sha256: '', answered_at: first, title: 'Folds',
+  source: { url: 'https://example.test/fold.pdf', sha256: '0'.repeat(64), bytes: 1, pages_total: 1, pages_supplied: 1, chars: 1, truncated: false },
+  answers: Array.from({ length: 10 }, (_, i) => ({ n: i + 1, key: String(i), label: 'Fold?', answer: 'Yes.' })),
+};
 const folder = { name: 'Alpha', names: ['Alpha'], history: [], created: first, at: first, order: 1, deleted: false };
 const folders = {
   v: 1, id: 'up-review-folders-v1', entries: [], annos: [], deleted: {}, pdf: null,
   reviewFolders: { 'folder-example': folder },
 };
 const uploadState = { ...record, state: { review: { done: true, doneAt: first } } };
-
-function briefFileOK(data: unknown, paper: string, uploadAnswer: boolean) {
-  if (!uploadAnswer || !data || typeof data !== 'object' || !('paper' in data) || data.paper !== paper) {
-    throw new Error('Invalid brief paper');
-  }
-}
 
 test.each([
   ['upload-state-up-0123456789aB.json', uploadState],
@@ -33,7 +32,7 @@ test.each([
   [filename, { ...uploadState, removed: 'yesterday' }],
   [filename, { ...uploadState, state: [] }],
 ])('rejects a malformed upload record at %s', (name, value) => {
-  expect(() => validateUploadState(name, value, briefFileOK)).toThrow();
+  expect(() => validateUploadState(name, value)).toThrow();
 });
 
 test.each([
@@ -42,11 +41,11 @@ test.each([
   { similar: { state: 'done', attempts: 1.5 } },
   { similar: { state: 'done', papers: [{ paper_id: 0 }] } },
   { lists: { Sample: { on: true, at: first, listId: '' } } },
-  { questions: { v: 1, at: first, data: { paper: 'up-aaaaaaaaaaaa' } } },
+  { questions: { v: 1, at: first, data: { ...answer, paper: 'up-aaaaaaaaaaaa' } } },
   { invalid_feature: {} },
   { futureFeature: [] },
 ])('rejects an invalid feature %j', (state) => {
-  expect(() => validateUploadState(filename, { ...record, state }, briefFileOK)).toThrow();
+  expect(() => validateUploadState(filename, { ...record, state })).toThrow();
 });
 
 test('keeps supported and unknown features without rewriting their plaintext', () => {
@@ -57,10 +56,17 @@ test('keeps supported and unknown features without rewriting their plaintext', (
       { paper_id: 101, title: 'Another fold', venue: '', year: '', url: null, closeness: 'Close', in_library: false, library_row_id: null },
     ] },
     lists: { ['__proto__']: { on: true, at: first, listId: 'list-example' } },
-    questions: { v: 1, at: first, data: { paper: upload } },
+    questions: { v: 1, at: first, data: answer },
     futureFeature: { detail: ['made up'], at: first },
   } };
-  expect(JSON.stringify(validateUploadState(filename, value, briefFileOK))).toBe(JSON.stringify(value));
+  expect(JSON.stringify(validateUploadState(filename, value))).toBe(JSON.stringify(value));
+});
+
+test('rejects upload questions whose source coverage is inconsistent', () => {
+  const data = { ...answer, source: { ...answer.source, truncated: true } };
+  const state = { questions: { v: 1, at: first, data } };
+  expect(() => validateUploadState(filename, { ...record, state }))
+    .toThrow('The brief file is malformed: coverage');
 });
 
 test('joins independent review clocks and uses the JSON tie for each field', () => {
@@ -76,7 +82,7 @@ test('joins independent review clocks and uses the JSON tie for each field', () 
 });
 
 test('a removal beats newer edits and keeps the latest removal clock', () => {
-  const early = validateUploadState(filename, { ...record, removed: first }, briefFileOK);
+  const early = validateUploadState(filename, { ...record, removed: first });
   const late = { ...record, removed: second };
   const edit = { ...record, state: { review: { done: true, doneAt: third } } };
   expect(mergeUploadState(edit, early)).toStrictEqual(early);
@@ -208,7 +214,7 @@ test.each([
   const envelope = await vault.encryptJson(key, value);
   const plain = await vault.decryptJson(key, envelope);
   const validated = name === filename
-    ? validateUploadState(name, plain, briefFileOK)
+    ? validateUploadState(name, plain)
     : validateReviewFolderRecord(name, plain);
   expect(JSON.stringify(validated)).toBe(JSON.stringify(value));
   expect(Object.keys(envelope)).toEqual(['v', 'iv', 'ct', 'updated']);
