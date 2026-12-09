@@ -14,6 +14,11 @@
     "no-unknown-custom-properties": true,
     "property-disallowed-list": ["/^--/"],
     "at-rule-disallowed-list": ["font-face", "import", "property", "container"],
-    "media-feature-name-disallowed-list": ["/(?:^|-)(?:width|height)$/"]
+    "media-feature-name-disallowed-list": ["/^(?!(?:min|max)-width$)(?:.*-)?(?:width|height)$/i"],
+    "media-feature-name-value-allowed-list": {
+      "/^min-width$/i": ["820px"],
+      "/^max-width$/i": ["819.98px"]
+    },
+    "media-query-no-invalid": true
   }
 }

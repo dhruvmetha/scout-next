@@ -63,7 +63,7 @@ async function drag(locator: Locator, pointerType: 'pen' | 'touch') {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('spike-reader/');
+  await page.goto('spikes/reader/');
   await expect(word(page, 'alpha')).toBeVisible();
 });
 

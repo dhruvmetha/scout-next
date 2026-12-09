@@ -14,4 +14,4 @@ Run `npx vitest run tests/parity` from Scout Next to check the ledger and invent
 
 ## Reader spike
 
-The [iPad check](https://dhruvmetha.github.io/scout-next/spike-reader/?pdf=https://arxiv.org/pdf/2410.24164) is pending. On iPad, highlight a phrase, write over a word with Pencil, scroll with a finger, and zoom from 100% to 300% and back. Check that the marks stay on the words and that a finger never draws.
+The [iPad check](https://dhruvmetha.github.io/scout-next/spikes/reader/?pdf=https://arxiv.org/pdf/2410.24164) is pending. On iPad, highlight a phrase, write over a word with Pencil, scroll with a finger, and zoom from 100% to 300% and back. Check that the marks stay on the words and that a finger never draws.

@@ -1,8 +1,7 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-const readerEntry = 'spikes/reader/index.html';
-const reader = resolve(import.meta.dirname, readerEntry);
+const reader = resolve(import.meta.dirname, 'spikes/reader/index.html');
 
 export default defineConfig({
   base: '/scout-next/',
@@ -29,16 +28,6 @@ export default defineConfig({
           },
           injectTo: 'head-prepend',
         }];
-      },
-      generateBundle: {
-        order: 'post',
-        handler(_options, bundle) {
-          // The iPad URL stays short while the spike source stays under spikes/.
-          const html = bundle[readerEntry];
-          if (html?.type !== 'asset') throw new Error(`Missing ${readerEntry}`);
-          this.emitFile({ type: 'asset', fileName: 'spike-reader/index.html', source: html.source });
-          Reflect.deleteProperty(bundle, readerEntry);
-        },
       },
     },
   ],

@@ -21,6 +21,7 @@ const cssCases = [
   ['duration', 'Bad.module.css', 9, tokenRule],
   ['raw fallback', 'BadFallback.module.css', 1, 'declaration-property-value-disallowed-list'],
   ['raw environment fallback', 'BadFallback.module.css', 2, 'declaration-property-value-disallowed-list'],
+  ['off-scale breakpoint', 'BadBreakpoint.module.css', 1, 'media-feature-name-value-allowed-list'],
   ['container breakpoint', 'BadContainer.module.css', 1, 'at-rule-disallowed-list'],
   ['important', 'BadImportant.module.css', 1, 'declaration-no-important'],
   ['unknown token', 'BadVariable.module.css', 1, 'no-unknown-custom-properties'],

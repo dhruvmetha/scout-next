@@ -7,3 +7,4 @@
   box-shadow: var(--elevation-menu);
   transition: opacity var(--duration-feedback) var(--easing-standard);
 }
+@media (min-width: 820px), (max-width: 819.98px) { .good { display: block; } }

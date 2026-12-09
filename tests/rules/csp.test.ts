@@ -7,7 +7,7 @@ test('Both built pages enforce their content security policy', { timeout: 30_000
   const files = outputs.flatMap((output) => 'output' in output ? output.output : []);
   for (const [path, network] of [
     ['index.html', ["connect-src 'none'"]],
-    ['spike-reader/index.html', ["connect-src 'self' https://arxiv.org", "worker-src 'self'"]],
+    ['spikes/reader/index.html', ["connect-src 'self' https://arxiv.org", "worker-src 'self'"]],
   ] as const) {
     const html = files.find((file) => file.type === 'asset' && file.fileName === path);
     if (html?.type !== 'asset' || typeof html.source !== 'string') {

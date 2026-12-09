@@ -1,13 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import colors from '../../src/tokens/color.json';
 import pairs from '../../src/tokens/contrast-pairs.json';
+import { srgb, table, tokenValues } from './design';
 
 const themes = ['dark', 'light'] as const;
-const roles = [
-  'bg-canvas', 'bg-surface', 'bg-raised', 'bg-overlay',
-  'text-primary', 'text-secondary', 'text-on-accent', 'divider',
-  'field-edge', 'accent', 'danger', 'success', 'selected', 'focus-ring',
-] as const;
 const textBackgrounds = ['bg-canvas', 'bg-surface', 'bg-raised', 'bg-overlay'] as const;
 type Theme = typeof themes[number];
 
@@ -29,6 +25,13 @@ function luminance(components: number[]) {
   }, 0);
 }
 
+test('Colour roles match DESIGN.md in both themes', () => {
+  const roles = Object.fromEntries(table('Colour roles').map(([role = '', dark = '', light = '']) => [
+    role, { dark: srgb(dark), light: srgb(light) },
+  ]));
+  expect(tokenValues(colors)).toStrictEqual({ color: roles });
+});
+
 test('The pair list covers text, the accent button, selected rows and control indicators', () => {
   const required = [
     ...['text-primary', 'text-secondary', 'accent', 'danger', 'success'].flatMap((foreground) =>
@@ -42,24 +45,6 @@ test('The pair list covers text, the accent button, selected rows and control in
 });
 
 describe.each(themes)('%s theme', (theme) => {
-  test('Every colour role has an sRGB value', () => {
-    expect(Object.keys(colors.color).sort()).toEqual([...roles].sort());
-    for (const role of roles) {
-      const value = color(role, theme);
-      expect(value.colorSpace).toBe('srgb');
-      expect(value.components).toHaveLength(3);
-      for (const channel of value.components) {
-        expect(channel).toBeGreaterThanOrEqual(0);
-        expect(channel).toBeLessThanOrEqual(1);
-      }
-      expect(value.alpha).toBeGreaterThan(0);
-      expect(value.alpha).toBeLessThanOrEqual(1);
-      if (role !== 'selected') {
-        expect(value.alpha).toBe(1);
-      }
-    }
-  });
-
   test.each(pairs)('$foreground on $background reaches $minimum:1', ({ foreground, background, minimum }) => {
     const text = color(foreground, theme);
     expect(text.alpha).toBe(1);
