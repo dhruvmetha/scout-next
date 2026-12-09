@@ -1,0 +1,19 @@
+.section {
+  max-inline-size: var(--size-reading);
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin: var(--space-0);
+  font: var(--type-callout-weight) var(--type-callout-size)/var(--type-callout-line) var(--type-font-family);
+  letter-spacing: var(--type-callout-tracking);
+}
+
+.prose {
+  font: var(--type-reading-weight) var(--type-reading-size)/var(--type-reading-line) var(--type-font-family);
+  letter-spacing: var(--type-reading-tracking);
+}
+
+.prose > p {
+  margin-block: var(--space-8) var(--space-0);
+}

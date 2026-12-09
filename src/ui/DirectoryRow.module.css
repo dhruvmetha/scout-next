@@ -1,0 +1,23 @@
+.row {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-touch);
+  padding: var(--space-8) var(--space-12);
+  color: var(--color-text-primary);
+  font: var(--type-subhead-weight) var(--type-subhead-size)/var(--type-subhead-line) var(--type-font-family);
+  letter-spacing: var(--type-subhead-tracking);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: fine) {
+  .row {
+    min-block-size: var(--size-target-pointer);
+  }
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--color-bg-raised);
+  }
+}
