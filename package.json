@@ -12,16 +12,19 @@
     "typecheck": "tsc",
     "lint": "eslint . --max-warnings 0",
     "lint:css": "node scripts/check-css-location.mjs && stylelint \"src/ui/**/*.css\"",
-    "test": "vitest run",
+    "test": "vitest run --exclude 'tests/spike/**'",
+    "test:e2e": "export PLAYWRIGHT_BROWSERS_PATH=\"${PLAYWRIGHT_BROWSERS_PATH:-0}\" && playwright install chromium webkit && playwright test",
     "build": "vite build"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -31,6 +34,7 @@
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
+    "pdf-lib": "1.17.1",
     "style-dictionary": "5.8.0",
     "stylelint": "18.2.0",
     "typescript": "6.0.3",

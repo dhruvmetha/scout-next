@@ -49,6 +49,10 @@ function architecture(path) {
           { from: local('data'), allow: { to: local(['data', 'platform']) } },
           { from: local('platform'), allow: { to: local('platform') } },
           {
+            from: local('platform', { fileInternalPath: 'reader/**' }),
+            allow: { to: external('pdfjs-dist/**') },
+          },
+          {
             from: local('feature'),
             allow: { to: [
               local(['ui', 'data', 'platform']),
@@ -74,11 +78,11 @@ function architecture(path) {
 }
 
 const htmlSinks = ['innerHTML', 'outerHTML', 'dangerouslySetInnerHTML', 'insertAdjacentHTML', 'setHTMLUnsafe'];
-const syntaxRestrictions = [
-  {
-    selector: 'JSXAttribute[name.name="style"], MemberExpression[property.name="style"], MemberExpression[property.value="style"], CallExpression[callee.property.name="setAttribute"][arguments.0.value="style"]',
-    message: 'Use styles from a UI component.',
-  },
+const styleRestriction = {
+  selector: 'JSXAttribute[name.name="style"], MemberExpression[property.name="style"], MemberExpression[property.value="style"], CallExpression[callee.property.name="setAttribute"][arguments.0.value="style"]',
+  message: 'Use styles from a UI component.',
+};
+const htmlRestrictions = [
   ...htmlSinks.map((name) => ({
     selector: [
       `JSXAttribute[name.name="${name}"]`,
@@ -112,7 +116,11 @@ export default defineConfig(
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
-    rules: { 'no-restricted-syntax': ['error', ...syntaxRestrictions] },
+    rules: { 'no-restricted-syntax': ['error', styleRestriction, ...htmlRestrictions] },
+  },
+  {
+    files: sourceRoots.map((path) => `${path}/platform/reader/**/*.{js,jsx,ts,tsx}`),
+    rules: { 'no-restricted-syntax': ['error', ...htmlRestrictions] },
   },
   {
     files: sourceRoots.map((path) => `${path}/**/*.{jsx,tsx}`),
