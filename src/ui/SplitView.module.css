@@ -1,0 +1,4 @@
+/* Keep both panes mounted while removing the unused grid track and gap. */
+.singlePane > div {
+  display: block;
+}
