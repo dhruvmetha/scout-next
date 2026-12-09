@@ -108,7 +108,9 @@ Reading columns stop at 640 px, about 70 characters.
 | Elevation | `--elevation-<role>` | flat none; menu `0 8px 24px`; sheet `0 -8px 24px`. Shadow colour rgba(0,0,0,0.5) dark, rgba(15,20,25,0.12) light. Surface tone first, one shadow per raised role. The drawer keeps its transparent scrim |
 | Motion | `--duration-<role>`, `--easing-standard` | feedback 110ms, menu 150ms, sheet 240ms (sheets and the drawer); easing cubic-bezier(0.2, 0, 0.38, 0.9). Reduced motion sets every duration to 0ms and stops the loading pulse |
 | Targets | `--size-target-<role>` | touch 44, pointer 40, compact 32, min 24 px |
-| Breakpoint | `--breakpoint-split` | 820px: two panes from here; a phone sideways stays one column |
+| Breakpoint | `--breakpoint-split`, `--breakpoint-sideways-phone` | 820px: two panes from here; `(pointer: coarse) and (hover: none) and (max-height: 500px)` stays one column |
+
+The sideways-phone condition and Largest reading text at 1.5 times normal carry over from Classic (9 December).
 
 Sources: Apple's text styles and touch targets, Material 3's shape scale, colour roles and elevation, IBM Carbon's spacing grid and motion, WCAG 2.2 for contrast, target size and text spacing.
 

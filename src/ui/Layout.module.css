@@ -1,0 +1,36 @@
+.stack,
+.grid,
+.twoPane {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.stack {
+  grid-template-columns: minmax(var(--space-0), 1fr);
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.grid {
+  grid-template-columns: minmax(var(--space-0), 1fr) minmax(var(--space-0), 1fr);
+}
+
+.twoPane {
+  grid-template-columns: minmax(var(--space-0), 34fr) minmax(var(--space-0), 66fr);
+}
+
+.gap0 { gap: var(--space-0); }
+.gap4 { gap: var(--space-4); }
+.gap8 { gap: var(--space-8); }
+.gap12 { gap: var(--space-12); }
+.gap16 { gap: var(--space-16); }
+.gap20 { gap: var(--space-20); }
+.gap24 { gap: var(--space-24); }
+.gap32 { gap: var(--space-32); }
+.gap40 { gap: var(--space-40); }
+.gap48 { gap: var(--space-48); }

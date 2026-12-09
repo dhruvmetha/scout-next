@@ -1,5 +1,6 @@
 {
   "breakpoint": {
-    "split": {"$type": "dimension", "$value": {"value": 820, "unit": "px"}}
+    "split": {"$type": "dimension", "$value": {"value": 820, "unit": "px"}},
+    "sideways-phone": {"$type": "string", "$value": "(pointer: coarse) and (hover: none) and (max-height: 500px)"}
   }
 }
