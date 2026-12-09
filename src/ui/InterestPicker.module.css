@@ -1,0 +1,14 @@
+button:has(> .label) {
+  inline-size: stretch;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  margin-inline-start: var(--space-8);
+}

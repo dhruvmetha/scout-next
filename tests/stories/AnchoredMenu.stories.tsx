@@ -61,10 +61,29 @@ export const NearViewportEdge: Story = {
 };
 
 export const CheckedItem: Story = {
-  args: { open: true },
+  args: {
+    open: true,
+    items: [
+      { id: 'best', label: 'Best', checked: false },
+      { id: 'latest', label: 'Latest', checked: true },
+    ],
+  },
   play: async ({ canvasElement }) => {
-    const best = await within(canvasElement.ownerDocument.body).findByRole('menuitemcheckbox', { name: 'Best' });
-    await expect(best).toBeChecked();
+    const latest = await within(canvasElement.ownerDocument.body).findByRole('menuitemcheckbox', { name: 'Latest', checked: true });
+    await expect(latest).toHaveFocus();
+  },
+};
+
+export const TabCloses: Story = {
+  play: async ({ canvasElement, userEvent }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Sort' });
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    await page.findByRole('menu');
+    await userEvent.tab();
+    await waitFor(async () => { await expect(trigger).toHaveFocus(); });
+    await expect(page.queryByRole('menu')).toBeNull();
   },
 };
 
