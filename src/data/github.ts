@@ -1,0 +1,161 @@
+export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
+
+const MiB = 1024 * 1024;
+const fileCaps = new Map([
+  ['papers_database.csv', 16 * MiB], ['interests_database.csv', 2 * MiB],
+  ['papers_state.csv', 4 * MiB], ['people_database.csv', 256 * 1024], ['reading_lists.json', 512 * 1024],
+  ['daily/current.json', MiB], ['daily_handled.json', 4 * MiB],
+  ['briefs/_index.json', 2 * MiB], ['taste.json', 4 * MiB], ['activity.json', 64 * 1024],
+]);
+const shaPattern = /^[0-9a-f]{40}$/;
+const blobRoute = /^\/git\/blobs\/[0-9a-f]{40}$/;
+const commitRoute = /^\/git\/commits\/[0-9a-f]{40}$/;
+const contentsRoute = /^\/contents\/([^?]+)\?ref=[0-9a-f]{40}$/;
+const jsonMedia = 'application/vnd.github+json';
+const rawMedia = 'application/vnd.github.raw+json';
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function fileCap(path: string): number | undefined {
+  if (path.includes('..')) return;
+  if (/^annotations\/chats\/[0-9a-f]{32}\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}\/(?:catalog\.json|catalog\/[0-9a-f]{2}\.json|turns\/[0-9a-f]{32}\.json)$/.test(path)) {
+    return path.includes('/turns/') ? MiB : 256 * 1024;
+  }
+  if (/^annotations\/uploads\/[0-9a-f]{32}\/up-[0-9a-f]{12}\/(?:manifest\.json|[0-9a-f]{32}\.bin)$/.test(path)) {
+    return path.endsWith('.bin') ? 16 * MiB + 28 : 256 * 1024;
+  }
+  if (/^annotations\/(?:_vault|_index|[A-Za-z0-9][A-Za-z0-9._-]{0,199})\.json$/.test(path)) return 4 * MiB;
+  if (/^briefs\/[a-z0-9][a-z0-9-]{0,199}\.json$/.test(path) && !path.startsWith('briefs/up-')) return Infinity;
+  return fileCaps.get(path);
+}
+
+async function readBytes(response: Response, cap: number, signal: AbortSignal) {
+  if (response.status !== 200) {
+    await response.body?.cancel();
+    throw new Error(`GitHub read failed (${String(response.status)})`);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Missing GitHub response body');
+
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      size += value.byteLength;
+      if (size > cap) throw new Error('GitHub response exceeds its size limit');
+      chunks.push(value);
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+export function githubReader(send: GitHubRequest, repo: string, branch: string, signal: AbortSignal, token?: string) {
+  const base = `https://api.github.com/repos/${repo}`;
+  const ref = `refs/heads/${branch}`;
+  const refUrl = `${base}/git/ref/heads/${branch}`;
+
+  async function request(url: string, init?: RequestInit) {
+    signal.throwIfAborted();
+    if (typeof url !== 'string') throw new Error('Inspection request denied');
+    const route = url.startsWith(`${base}/`) ? url.slice(base.length) : '';
+    const raw = blobRoute.test(route);
+    if (token !== undefined) {
+      const path = contentsRoute.exec(route)?.[1];
+      if ((init?.method ?? 'GET') !== 'GET' || (
+        url !== base && url !== refUrl && !raw && !commitRoute.test(route) &&
+        (path === undefined || fileCap(path) === undefined)
+      )) throw new Error('Inspection request denied');
+
+      init = {
+        method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
+        headers: { Authorization: `Bearer ${token}`, Accept: raw ? rawMedia : jsonMedia },
+      };
+    }
+    const response = await send(url, { ...init, signal });
+    signal.throwIfAborted();
+    if (response.redirected || (response.url && response.url !== url)) throw new Error('Unexpected GitHub response');
+    return response;
+  }
+
+  async function readJson(response: Response, cap: number): Promise<unknown> {
+    const bytes = await readBytes(response, cap, signal);
+    signal.throwIfAborted();
+    return JSON.parse(decoder.decode(bytes));
+  }
+
+  async function verifyRepository() {
+    const info = await readJson(await request(base), 256 * 1024);
+    if (!isRecord(info) || typeof info.full_name !== 'string' ||
+      info.full_name.toLowerCase() !== repo.toLowerCase() || info.private !== true) {
+      throw new Error('Unexpected GitHub repository');
+    }
+  }
+
+  async function head() {
+    if (token !== undefined) await verifyRepository();
+    const info = await readJson(await request(refUrl), 64 * 1024);
+    signal.throwIfAborted();
+    const commit = isRecord(info) && info.ref === ref ? info.object : undefined;
+    if (!isRecord(commit) || commit.type !== 'commit' ||
+      typeof commit.sha !== 'string' || !shaPattern.test(commit.sha)) {
+      throw new Error('Invalid GitHub branch reference');
+    }
+    return commit.sha;
+  }
+
+  async function readAt(head: string, path: string) {
+    const cap = fileCap(path);
+    if (cap === undefined || !shaPattern.test(head)) throw new Error('Invalid GitHub file path or commit');
+    const response = await request(`${base}/contents/${path}?ref=${head}`);
+    if (response.status === 404) {
+      await response.body?.cancel();
+      if (path === 'papers_database.csv' || path === 'interests_database.csv') throw new Error('GitHub required file was not found');
+      await verifyRepository();
+      // Metadata access can survive loss of Contents permission.
+      const commit = await readJson(await request(`${base}/git/commits/${head}`), MiB);
+      signal.throwIfAborted();
+      if (!isRecord(commit) || commit.sha !== head) {
+        throw new Error('Unexpected GitHub commit');
+      }
+      return null;
+    }
+    const info = await readJson(response, Math.ceil(Math.min(cap, MiB) * 1.5) + 256 * 1024);
+    if (!isRecord(info) || info.type !== 'file' || info.path !== path ||
+      typeof info.sha !== 'string' || !shaPattern.test(info.sha) || typeof info.size !== 'number' ||
+      !Number.isSafeInteger(info.size) || info.size < 0 || info.size > cap) {
+      throw new Error('Invalid GitHub Contents metadata');
+    }
+    const { sha, size } = info;
+    const blob = await request(`${base}/git/blobs/${sha}`, { headers: { Accept: rawMedia } });
+    const bytes = await readBytes(blob, size, signal);
+    if (bytes.length !== size) throw new Error('GitHub blob size mismatch');
+    const header = new TextEncoder().encode(`blob ${String(size)}\0`);
+    const input = new Uint8Array(header.length + size);
+    input.set(header);
+    input.set(bytes, header.length);
+    const digest = await crypto.subtle.digest('SHA-1', input);
+    signal.throwIfAborted();
+    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hex !== sha) throw new Error('GitHub blob SHA mismatch');
+    return path.endsWith('.bin') ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
+  }
+
+  return { head, readAt, request };
+}
