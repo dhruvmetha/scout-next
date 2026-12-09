@@ -1,0 +1,89 @@
+.close {
+  justify-self: end;
+}
+
+.group {
+  min-inline-size: var(--space-0);
+  margin: var(--space-0);
+  padding: var(--space-0);
+  border: none;
+}
+
+.group legend {
+  margin-block-end: var(--space-8);
+  padding: var(--space-0);
+  font: var(--type-callout-weight) var(--type-callout-size)/var(--type-callout-line) var(--type-font-family);
+}
+
+.subheading {
+  margin: var(--space-0);
+  color: var(--color-text-secondary);
+  font: var(--type-subhead-weight) var(--type-subhead-size)/var(--type-subhead-line) var(--type-font-family);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding-block: var(--space-4);
+}
+
+.choice input {
+  flex: none;
+  margin: var(--space-0);
+  accent-color: var(--color-accent);
+}
+
+.count {
+  margin-inline-start: auto;
+}
+
+.count,
+.choice[data-zero="true"],
+.empty {
+  color: var(--color-text-secondary);
+}
+
+.empty {
+  margin: var(--space-8) var(--space-0) var(--space-0);
+}
+
+.range,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.range {
+  margin-block-start: var(--space-12);
+}
+
+.range label {
+  display: grid;
+  gap: var(--space-4);
+  flex: auto;
+  min-inline-size: var(--space-0);
+}
+
+.range select {
+  padding-inline: var(--space-8);
+  border: var(--space-2) solid var(--color-field-edge);
+  border-radius: var(--radius-field);
+  background: var(--color-bg-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.choice,
+.range select {
+  min-block-size: var(--size-target-touch);
+}
+
+@media (pointer: fine) {
+  .choice,
+  .range select {
+    min-block-size: var(--size-target-pointer);
+  }
+}
