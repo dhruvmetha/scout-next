@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "papers": {
+    "sample-pipeline": {
+      "figure": {
+        "thumb": "thumbs/figure-thumb.webp",
+        "src": "https://example.invalid/figure.webp",
+        "caption": "The robot first observes the test arena from a fixed camera. It marks open floor, the movable block, and the gate on the far side. The planner compares the available paths and chooses a move that keeps the block clear of the gate. Each arrow shows how the previous stage passes its output to the next stage. The final stage repeats the observation after the robot moves.",
+        "n": 1,
+        "w": 960,
+        "h": 256
+      },
+      "video": {
+        "kind": "file",
+        "src": "https://example.invalid/demo.mp4",
+        "poster": "thumbs/poster.webp",
+        "page": "https://example.invalid/sample-pipeline"
+      }
+    },
+    "sample-demo": {
+      "video": {
+        "kind": "youtube",
+        "src": "https://www.youtube-nocookie.com/embed/SCOUTdemo00",
+        "poster": "thumbs/poster.webp",
+        "page": "https://example.invalid/sample-demo"
+      }
+    }
+  }
+}

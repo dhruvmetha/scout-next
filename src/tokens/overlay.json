@@ -15,5 +15,13 @@
   },
   "sheet": {
     "enter-offset": {"$type": "string", "$value": "100%"}
+  },
+  "component": {
+    "paper-media": {
+      "figure-panel": {"$type": "color", "$value": "{color.bg-canvas.light}"},
+      "video-ratio": {"$type": "string", "$value": "16 / 9"},
+      "caption-limit": {"$type": "string", "$value": "4lh"},
+      "full": {"$type": "string", "$value": "100%"}
+    }
   }
 }
