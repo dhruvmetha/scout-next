@@ -9,7 +9,7 @@
   },
   "scripts": {
     "tokens": "node style-dictionary.config.mjs",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p tsconfig.sw.json && tsc -p tsconfig.vite.json",
     "lint": "eslint . --max-warnings 0",
     "lint:css": "node scripts/check-css-location.mjs && stylelint \"src/ui/**/*.css\"",
     "test": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" vitest run --exclude 'tests/**/*.spec.ts'",
@@ -47,10 +47,15 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vite": "8.4.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "workbox-build": "7.4.1",
+    "workbox-precaching": "7.4.1"
   },
   "overrides": {
     "@bundled-es-modules/glob": {
+      "glob": "15.0.3"
+    },
+    "workbox-build": {
       "glob": "15.0.3"
     },
     "eslint-plugin-jsx-a11y": {

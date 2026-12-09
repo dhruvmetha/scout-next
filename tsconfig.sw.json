@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "WebWorker"],
+    "types": ["vite/client"]
+  },
+  "files": ["src/platform/sw.ts"],
+  "include": []
+}
