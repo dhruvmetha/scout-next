@@ -1,11 +1,8 @@
-import { databaseTransaction, openDatabase } from '../platform/database';
-import { readStorage } from '../platform/storage';
+import { cacheKeyFrom, captureCacheFence, createCacheKey, databaseTransaction, openDatabase, type CacheAuthorization } from '../platform/database';
 import { gitBlobSha, hex } from './git-blob';
 import { isRecord } from './json';
 
 const database = 'scholar_library_cache';
-const fenceDatabase = 'scholar_library_cache_fence';
-const erasureKey = 'scholar_library_cache_erasure';
 const format = 'git-blob/aes-256-gcm/v1';
 const manifestPath = '#manifest';
 const people = 'people_database.csv';
@@ -21,7 +18,7 @@ const snapshotPaths = [...snapshotCaps.keys()];
 const optional = new Set(['papers_state.csv', people, 'reading_lists.json']);
 const shaPattern = /^[0-9a-f]{40}$/;
 
-type Session = { signal: AbortSignal; authorization: () => 'verified' | 'offline' | null };
+type Session = { signal: AbortSignal; authorization: CacheAuthorization };
 type BlobInfo = { sha: string; size: number };
 type File = { sha: string; bytes: Uint8Array };
 type Snapshot = Readonly<Record<string, File | null | 'unread'>>;
@@ -40,13 +37,6 @@ function blobInfo(path: string, value: unknown): value is BlobInfo {
 
 function markerOK(path: string, value: unknown): value is null | 'unread' {
   return (value === null && optional.has(path)) || (path === people && value === 'unread');
-}
-
-function keyFrom(value: unknown) {
-  const key = isRecord(value) ? value.key : null;
-  return key instanceof CryptoKey && key.type === 'secret' && !key.extractable
-    && key.algorithm.name === 'AES-GCM' && 'length' in key.algorithm && key.algorithm.length === 256
-    && key.usages.includes('encrypt') && key.usages.includes('decrypt') ? key : null;
 }
 
 function revisionOf(record: unknown): Revision | undefined {
@@ -79,43 +69,10 @@ async function seal(db: IDBDatabase, key: CryptoKey, target: string, branch: str
   return { format, target, branch, path, size, iv, ct };
 }
 
-async function generation(signal: AbortSignal) {
-  const db = await openDatabase(fenceDatabase, signal);
-  try {
-    const value = await databaseTransaction(db, ['fence'], 'readonly', (tx) => tx.objectStore('fence').get('generation'), signal);
-    if (value === undefined) return 0;
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
-  } finally {
-    db.close();
-  }
-}
-
-// Capture before sign-in starts so an erasure during authorization invalidates the cache.
 export async function captureLibraryCache(target: string, branch: string, session: Session) {
-  const captured = await generation(session.signal).catch(() => null);
-  if (captured === null || session.signal.aborted) return null;
-  let mark: unknown;
-  try {
-    mark = readStorage('local', erasureKey);
-  } catch {
-    return null;
-  }
-  const invalidated = new AbortController();
-  const signal = AbortSignal.any([session.signal, invalidated.signal]);
-
-  async function checkFence() {
-    signal.throwIfAborted();
-    try {
-      if (await generation(signal) === captured && readStorage('local', erasureKey) === mark) {
-        signal.throwIfAborted();
-        return;
-      }
-    } catch {
-      // An unreadable fence cannot authorize cache access.
-    }
-    invalidated.abort();
-    signal.throwIfAborted();
-  }
+  const fence = await captureCacheFence(session.signal);
+  if (!fence) return null;
+  const { signal, checkFence, invalidate } = fence;
 
   async function withCache<T>(fallback: T, work: (db: IDBDatabase) => Promise<T>) {
     if (!session.authorization()) return fallback;
@@ -123,8 +80,8 @@ export async function captureLibraryCache(target: string, branch: string, sessio
     try {
       await checkFence();
       db = await openDatabase(database, signal);
-      db.addEventListener('versionchange', () => { invalidated.abort(); });
-      db.addEventListener('close', () => { invalidated.abort(); });
+      db.addEventListener('versionchange', invalidate);
+      db.addEventListener('close', invalidate);
       const result = await work(db);
       await checkFence();
       return session.authorization() ? result : fallback;
@@ -157,21 +114,7 @@ export async function captureLibraryCache(target: string, branch: string, sessio
 
   async function writeKey(db: IDBDatabase) {
     const [stored] = await read(db, 'key');
-    const existing = keyFrom(stored);
-    if (existing) return existing;
-    const fresh = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    let key = fresh;
-    await entries(db, 'readwrite', (store) => {
-      const get = store.get('key');
-      get.onsuccess = () => {
-        const existing = keyFrom(get.result);
-        if (existing) { key = existing; return; }
-        store.clear();
-        store.put({ key }, 'key');
-      };
-      return undefined;
-    });
-    return key;
+    return cacheKeyFrom(stored) ?? createCacheKey(work => entries(db, 'readwrite', work));
   }
 
   async function openRecord(db: IDBDatabase, key: CryptoKey, value: unknown, path: string, sha: string, size: number) {
@@ -239,7 +182,7 @@ export async function captureLibraryCache(target: string, branch: string, sessio
       if (!blobInfo(path, info)) return Promise.resolve(null);
       return withCache(null, async (db) => {
         const [stored, record] = await read(db, 'key', 'file:' + path);
-        const key = keyFrom(stored);
+        const key = cacheKeyFrom(stored);
         return key && await openFile(db, key, record, path, info);
       });
     },
@@ -266,7 +209,7 @@ export async function captureLibraryCache(target: string, branch: string, sessio
     readSnapshot() {
       return withCache(null, async (db) => {
         const [stored, record, ...files] = await read(db, 'key', 'manifest', ...snapshotPaths.map((path) => 'snapshot:' + path));
-        const key = keyFrom(stored);
+        const key = cacheKeyFrom(stored);
         const current = key && await openManifest(db, key, record);
         if (!key || !current) return null;
         const age = Date.now() - current.manifest.at;
@@ -311,7 +254,7 @@ export async function captureLibraryCache(target: string, branch: string, sessio
         if (!bytes) return false;
         for (let attempt = 0; attempt < 4; attempt++) {
           const [stored, record] = await read(db, 'key', 'manifest');
-          const key = keyFrom(stored);
+          const key = cacheKeyFrom(stored);
           const current = key && await openManifest(db, key, record);
           if (!key || !current) return false;
           const file = current.manifest.files[path];

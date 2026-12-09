@@ -4,6 +4,7 @@ import { readStorage, removeStorage, writeStorage } from './storage';
 const stores = {
   scholar_library_cache: ['entries'],
   scholar_library_cache_fence: ['fence'],
+  scholar_media_cache: ['entries'],
   scholar_kept: ['pdfs', 'meta', 'fails'],
   scholar_notes: ['files', 'keys'],
   scholar_chats: ['chats', 'history', 'catalogs', 'turns', 'runtime', 'images', 'outbox', 'meta'],
@@ -11,6 +12,11 @@ const stores = {
   scholar_upload_state: ['files'],
   scholar_mycopy: ['prefs', 'receipts'],
 } as const;
+
+const fenceDatabase = 'scholar_library_cache_fence';
+const fenceKey = 'scholar_library_cache_erasure';
+
+export type CacheAuthorization = () => 'verified' | 'offline' | null;
 
 function sessionError(signal?: AbortSignal): Error {
   const reason: unknown = signal?.reason;
@@ -98,6 +104,70 @@ export function databaseTransaction(
   });
 }
 
+async function generation(signal: AbortSignal) {
+  const db = await openDatabase(fenceDatabase, signal);
+  try {
+    const value = await databaseTransaction(db, ['fence'], 'readonly', tx => tx.objectStore('fence').get('generation'), signal);
+    if (value === undefined) return 0;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  } finally {
+    db.close();
+  }
+}
+
+// Capture before sign-in so erasure during authorization invalidates the session.
+export async function captureCacheFence(session: AbortSignal) {
+  const captured = await generation(session).catch(() => null);
+  if (captured === null || session.aborted) return null;
+  let mark: unknown;
+  try {
+    mark = readStorage('local', fenceKey);
+  } catch {
+    return null;
+  }
+  const invalidated = new AbortController();
+  const signal = AbortSignal.any([session, invalidated.signal]);
+  return {
+    signal,
+    invalidate: () => { invalidated.abort(); },
+    checkFence: async () => {
+      signal.throwIfAborted();
+      try {
+        if (await generation(signal) === captured && readStorage('local', fenceKey) === mark) {
+          signal.throwIfAborted();
+          return;
+        }
+      } catch {
+        // An unreadable fence cannot authorize cache access.
+      }
+      invalidated.abort();
+      signal.throwIfAborted();
+    },
+  };
+}
+
+export function cacheKeyFrom(value: unknown) {
+  const key = value !== null && typeof value === 'object' && !Array.isArray(value) && 'key' in value ? value.key : null;
+  return key instanceof CryptoKey && key.type === 'secret' && !key.extractable
+    && key.algorithm.name === 'AES-GCM' && 'length' in key.algorithm && key.algorithm.length === 256
+    && key.usages.includes('encrypt') && key.usages.includes('decrypt') ? key : null;
+}
+
+export async function createCacheKey(write: (work: (store: IDBObjectStore) => undefined) => Promise<unknown>) {
+  let key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  await write(store => {
+    const get = store.get('key');
+    get.onsuccess = () => {
+      const existing = cacheKeyFrom(get.result);
+      if (existing) { key = existing; return; }
+      store.clear();
+      store.put({ key }, 'key');
+    };
+    return undefined;
+  });
+  return key;
+}
+
 function deleteDatabase(name: keyof typeof stores): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(storageName(name));
@@ -123,7 +193,6 @@ export async function signOutStorage(session: AbortController): Promise<void> {
     removeStorage('local', name);
   }
 
-  const fenceKey = 'scholar_library_cache_erasure';
   let marked: boolean;
   try {
     const mark = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -142,7 +211,7 @@ export async function signOutStorage(session: AbortController): Promise<void> {
 
   let advanced: boolean;
   try {
-    const fence = await openDatabase('scholar_library_cache_fence');
+    const fence = await openDatabase(fenceDatabase);
     try {
       advanced = await databaseTransaction(fence, ['fence'], 'readwrite', (transaction) => {
         const moved = { result: false };
@@ -166,7 +235,10 @@ export async function signOutStorage(session: AbortController): Promise<void> {
     advanced = false;
   }
 
-  await Promise.all([lockStorage(session), deleteDatabase('scholar_mycopy'), deleteDatabase('scholar_library_cache')]);
+  await Promise.all([
+    lockStorage(session), deleteDatabase('scholar_mycopy'),
+    deleteDatabase('scholar_library_cache'), deleteDatabase('scholar_media_cache'),
+  ]);
   if (!marked && !advanced) throw new Error('Could not advance the library cache erasure fence');
   writeStorage('session', 'owner_toast', 'out');
 }

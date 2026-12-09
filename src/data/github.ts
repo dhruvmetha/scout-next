@@ -3,6 +3,11 @@ import { isRecord } from './json';
 
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
 
+export const mediaRepository = 'dhruvmetha/scholar-dashboard-media';
+export function isMediaAssetPath(value: unknown): value is string {
+  return typeof value === 'string' && /^thumbs\/[0-9a-f]{64}\.webp$/.test(value);
+}
+
 const MiB = 1024 * 1024;
 const fileCaps = new Map([
   ['papers_database.csv', 16 * MiB], ['interests_database.csv', 2 * MiB],
@@ -74,7 +79,8 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     signal.throwIfAborted();
     if (typeof url !== 'string') throw new Error('Inspection request denied');
     const route = url.startsWith(`${base}/`) ? url.slice(base.length) : '';
-    const raw = blobRoute.test(route);
+    const media = repo === mediaRepository && route.startsWith('/contents/') && isMediaAssetPath(route.slice(10));
+    const raw = media || blobRoute.test(route);
     if (token !== undefined) {
       const path = contentsRoute.exec(route)?.[1];
       if ((init?.method ?? 'GET') !== 'GET' || (
@@ -151,5 +157,12 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     return path.endsWith('.bin') ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
   }
 
-  return { head, readAt, request };
+  async function readMediaBytes(path: string) {
+    if (repo !== mediaRepository || token === undefined || !isMediaAssetPath(path)) {
+      throw new Error('Invalid private media read');
+    }
+    return readBytes(await request(`${base}/contents/${path}`), MiB, signal);
+  }
+
+  return { head, readAt, request, readMediaBytes };
 }

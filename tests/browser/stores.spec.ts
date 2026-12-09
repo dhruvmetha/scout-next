@@ -313,7 +313,9 @@ test('lock and sign-out erase only this identity’s documented state', async ({
     pending: { savedAt: '2001-02-03T00:00:00Z' }, toast: 'out',
   });
   expect(result.marker).not.toBe('0123456789abcdef');
-  expect(result.deletions.sort()).toEqual(['sx-preview-scholar_library_cache', 'sx-preview-scholar_mycopy']);
+  expect(result.deletions.sort()).toEqual([
+    'sx-preview-scholar_library_cache', 'sx-preview-scholar_media_cache', 'sx-preview-scholar_mycopy',
+  ]);
   await page.goto('/store-fixture/production/tests/browser/');
   const classicKeyCount = await page.evaluate(async () => {
     const { openDatabase, databaseTransaction } = await import('../../src/platform/database');
