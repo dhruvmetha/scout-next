@@ -1,0 +1,5 @@
+{
+  "breakpoint": {
+    "split": {"$type": "dimension", "$value": {"value": 820, "unit": "px"}}
+  }
+}

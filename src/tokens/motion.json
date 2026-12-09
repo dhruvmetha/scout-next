@@ -1,0 +1,13 @@
+{
+  "duration": {
+    "feedback": {"$type": "duration", "$value": {"value": 110, "unit": "ms"}},
+    "menu": {"$type": "duration", "$value": {"value": 150, "unit": "ms"}},
+    "sheet": {"$type": "duration", "$value": {"value": 240, "unit": "ms"}}
+  },
+  "easing": {
+    "standard": {"$type": "cubicBezier", "$value": [0.2, 0, 0.38, 0.9]}
+  },
+  "reduced": {
+    "duration": {"$type": "duration", "$value": {"value": 0, "unit": "ms"}}
+  }
+}

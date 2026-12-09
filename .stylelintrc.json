@@ -1,0 +1,19 @@
+{
+  "referenceFiles": ["src/tokens/build/tokens.css"],
+  "ignoreDisables": true,
+  "rules": {
+    "value-type-custom-property-required-list": [
+      "color", "length", "percentage", "time", "number", "family-name",
+      "generic-family", "absolute-size", "relative-size", "font-weight-absolute",
+      "easing-function", "shadow"
+    ],
+    "declaration-property-value-disallowed-list": {
+      "/.*/": ["/\\bvar\\([^,()]+,(?!\\s*(?:var\\([^,()]+,\\s*)*var\\([^,()]+\\)\\s*\\))/i"]
+    },
+    "declaration-no-important": true,
+    "no-unknown-custom-properties": true,
+    "property-disallowed-list": ["/^--/"],
+    "at-rule-disallowed-list": ["font-face", "import", "property"],
+    "media-feature-name-disallowed-list": ["/(?:^|-)(?:width|height)$/"]
+  }
+}

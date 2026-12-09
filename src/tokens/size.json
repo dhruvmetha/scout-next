@@ -1,0 +1,11 @@
+{
+  "size": {
+    "target": {
+      "touch": {"$type": "dimension", "$value": {"value": 44, "unit": "px"}},
+      "pointer": {"$type": "dimension", "$value": {"value": 40, "unit": "px"}},
+      "compact": {"$type": "dimension", "$value": {"value": 32, "unit": "px"}},
+      "min": {"$type": "dimension", "$value": {"value": 24, "unit": "px"}}
+    },
+    "reading": {"$type": "dimension", "$value": {"value": 640, "unit": "px"}}
+  }
+}

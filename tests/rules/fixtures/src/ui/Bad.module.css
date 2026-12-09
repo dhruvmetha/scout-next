@@ -1,0 +1,10 @@
+.bad {
+  color: #fff;
+  color: rgb(0 0 0);
+  color: white;
+  font-size: 14px;
+  padding: 6px;
+  border-radius: 18px;
+  box-shadow: 0 2px 8px var(--color-divider);
+  transition: opacity 200ms;
+}

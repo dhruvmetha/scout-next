@@ -1,0 +1,9 @@
+.good {
+  color: var(--color-text-primary, var(--color-text-secondary));
+  background: var(--color-bg-surface);
+  font-size: var(--type-body-size);
+  padding: var(--space-8);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-menu);
+  transition: opacity var(--duration-feedback) var(--easing-standard);
+}

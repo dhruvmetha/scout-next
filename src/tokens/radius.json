@@ -1,0 +1,11 @@
+{
+  "radius": {
+    "row": {"$type": "dimension", "$value": {"value": 0, "unit": "px"}},
+    "small": {"$type": "dimension", "$value": {"value": 4, "unit": "px"}},
+    "field": {"$type": "dimension", "$value": {"value": 8, "unit": "px"}},
+    "card": {"$type": "dimension", "$value": {"value": 12, "unit": "px"}},
+    "menu": {"$type": "dimension", "$value": {"value": 12, "unit": "px"}},
+    "sheet": {"$type": "dimension", "$value": {"value": 16, "unit": "px"}},
+    "pill": {"$type": "dimension", "$value": {"value": 9999, "unit": "px"}}
+  }
+}

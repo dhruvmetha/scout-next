@@ -1,0 +1,95 @@
+{
+  "type": {
+    "display": {
+      "size": {"$type": "dimension", "$value": {"value": 2.5, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 650},
+      "tracking": {"$type": "number", "$value": -0.015}
+    },
+    "title-1": {
+      "size": {"$type": "dimension", "$value": {"value": 1.75, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 650},
+      "tracking": {"$type": "number", "$value": -0.015}
+    },
+    "title-2": {
+      "size": {"$type": "dimension", "$value": {"value": 1.375, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 650},
+      "tracking": {"$type": "number", "$value": -0.015}
+    },
+    "title-3": {
+      "size": {"$type": "dimension", "$value": {"value": 1.25, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 600},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "headline": {
+      "size": {"$type": "dimension", "$value": {"value": 1.0625, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 650},
+      "tracking": {"$type": "number", "$value": -0.015}
+    },
+    "reading": {
+      "size": {"$type": "dimension", "$value": {"value": 1.0625, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.6},
+      "weight": {"$type": "fontWeight", "$value": 400},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "body": {
+      "size": {"$type": "dimension", "$value": {"value": 0.9375, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.6},
+      "weight": {"$type": "fontWeight", "$value": 400},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "callout": {
+      "size": {"$type": "dimension", "$value": {"value": 1.0, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.35},
+      "weight": {"$type": "fontWeight", "$value": 600},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "subhead": {
+      "size": {"$type": "dimension", "$value": {"value": 0.9375, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.35},
+      "weight": {"$type": "fontWeight", "$value": 500},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "footnote": {
+      "size": {"$type": "dimension", "$value": {"value": 0.8125, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.35},
+      "weight": {"$type": "fontWeight", "$value": 400},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "caption": {
+      "size": {"$type": "dimension", "$value": {"value": 0.75, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.35},
+      "weight": {"$type": "fontWeight", "$value": 600},
+      "tracking": {"$type": "number", "$value": 0}
+    },
+    "caption-2": {
+      "size": {"$type": "dimension", "$value": {"value": 0.6875, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.35},
+      "weight": {"$type": "fontWeight", "$value": 600},
+      "tracking": {"$type": "number", "$value": 0}
+    }
+  },
+  "font": {
+    "family": {"$type": "fontFamily", "$value": "Inter"}
+  },
+  "component": {
+    "paper-post-title": {
+      "size": {"$type": "dimension", "$value": {"value": 0.9375, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 400}
+    },
+    "overview-title": {
+      "size": {"$type": "dimension", "$value": {"value": 1.0625, "unit": "rem"}},
+      "line": {"$type": "number", "$value": 1.2},
+      "weight": {"$type": "fontWeight", "$value": 400}
+    }
+  },
+  "responsive": {
+    "reading": {"$type": "dimension", "$value": {"value": 1.125, "unit": "rem"}},
+    "overview-title": {"$type": "dimension", "$value": {"value": 1.25, "unit": "rem"}}
+  }
+}
