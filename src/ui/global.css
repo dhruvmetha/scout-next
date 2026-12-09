@@ -20,3 +20,8 @@ body {
 button {
   font-family: inherit;
 }
+
+:focus-visible {
+  outline: var(--space-2) solid var(--color-focus-ring);
+  outline-offset: var(--space-2);
+}

@@ -4,6 +4,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import boundaries from 'eslint-plugin-boundaries';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
+import testingLibrary from 'eslint-plugin-testing-library';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -137,6 +138,10 @@ export default defineConfig(
   {
     files: sourceRoots.map((path) => `${path}/**/*.{jsx,tsx}`),
     extends: [jsxA11y.flatConfigs.recommended],
+  },
+  {
+    files: ['tests/stories/**/*.stories.tsx'],
+    extends: [testingLibrary.configs['flat/react']],
   },
   {
     files: [...sourceFiles, ...spikeFiles],
