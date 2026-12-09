@@ -1,0 +1,43 @@
+.summary {
+  min-block-size: var(--size-target-touch);
+  padding-block: var(--space-8);
+  font: var(--type-callout-weight) var(--type-callout-size)/var(--type-callout-line) var(--type-font-family);
+  letter-spacing: var(--type-callout-tracking);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: fine) {
+  .summary {
+    min-block-size: var(--size-target-pointer);
+  }
+}
+
+.toast {
+  inline-size: fit-content;
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-overlay);
+}
+
+.emptyMessage {
+  color: var(--color-text-secondary);
+}
+
+.errorMessage {
+  color: var(--color-danger);
+}
+
+.skeletonShape {
+  border-radius: var(--radius-small);
+  background-color: var(--color-bg-raised);
+  color: var(--color-bg-raised);
+  animation: pulse var(--duration-sheet) var(--easing-standard) infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    background-color: var(--color-bg-surface);
+    color: var(--color-bg-surface);
+  }
+}
