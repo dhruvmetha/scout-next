@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
+import { Button } from '../../src/ui/Button';
 import { Cluster } from '../../src/ui/Layout';
 
 const label = 'Learning reliable navigation from demonstrations and sensor feedback';
 const meta = {
   title: 'Cluster',
   component: Cluster,
-  args: { gap: '12', children: <><span>Today</span><span>{label}</span><button type="button">Save</button></> },
+  args: { gap: '12', children: <><span>Today</span><span>{label}</span><Button variant="secondary">Save</Button></> },
 } satisfies Meta<typeof Cluster>;
 
 export default meta;

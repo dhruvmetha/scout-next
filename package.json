@@ -17,7 +17,7 @@
     "build": "vite build",
     "storybook": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.tmp\" XDG_STATE_HOME=\"$PWD/.tmp\" storybook dev --host 127.0.0.1 --port 6006",
     "build:storybook": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.tmp\" storybook build --output-dir node_modules/.cache/scout-storybook",
-    "test:stories": "mkdir -p .tmp && export TMPDIR=\"$PWD/.tmp\" PLAYWRIGHT_BROWSERS_PATH=0 && playwright install chromium webkit && vitest run --config vitest.storybook.config.ts"
+    "test:stories": "mkdir -p .tmp && export TMPDIR=\"$PWD/.tmp\" WPE_SHELL_MEDIA_DISK_CACHE_PATH=\"$PWD/.tmp\" PLAYWRIGHT_BROWSERS_PATH=0 && playwright install chromium webkit && vitest run --config vitest.storybook.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.1",

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, spyOn, waitFor, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 import { Split } from '../../src/ui/Layout';
 
 const meta = {
@@ -18,18 +18,6 @@ const meta = {
         sidewaysPhone: { name: 'Sideways phone', styles: { width: '844px', height: '390px' } },
       },
     },
-  },
-  beforeEach: () => {
-    if (matchMedia('(pointer: coarse) and (hover: none)').matches) return;
-
-    // The desktop runner supplies the viewport, while this double supplies touch input.
-    const match = window.matchMedia.bind(window);
-    const touch = spyOn(window, 'matchMedia').mockImplementation((query) =>
-      match(query.replace('(pointer: coarse) and (hover: none) and ', '')),
-    );
-    return () => {
-      touch.mockRestore();
-    };
   },
 } satisfies Meta<typeof Split>;
 
@@ -81,7 +69,9 @@ export const AtBreakpoint: Story = {
 
 export const SidewaysPhone: Story = {
   globals: { viewport: { value: 'sidewaysPhone' } },
+  parameters: { touch: true },
   play: async ({ canvasElement }) => {
+    if (import.meta.env.MODE === 'test') await expect(matchMedia('(pointer: coarse) and (hover: none)').matches).toBe(true);
     await expectColumns(canvasElement, false);
   },
 };

@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import type { CDPSession, Page } from '@playwright/test';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
@@ -7,10 +8,13 @@ declare module 'vitest/browser' {
   interface BrowserCommands {
     blockOffOriginRequests: () => Promise<void>;
     resetStoryMotion: () => Promise<void>;
+    setStoryTouch: (enabled: boolean) => Promise<void>;
   }
 }
 
 const results = 'node_modules/.cache/scout-story-results';
+// Chromium drops touch emulation when the CDP session detaches.
+const touchSessions = new WeakMap<Page, CDPSession>();
 
 export default defineConfig({
   optimizeDeps: { include: ['@storybook/addon-a11y', '@storybook/react-vite', 'react-dom'] },
@@ -34,6 +38,16 @@ export default defineConfig({
           await context.routeWebSocket((url) => url.host !== origin.host, (socket) => socket.close());
         },
         resetStoryMotion: ({ page }) => page.emulateMedia({ reducedMotion: null }),
+        async setStoryTouch({ context, page }, enabled: boolean) {
+          if (enabled) {
+            const session = await context.newCDPSession(page);
+            await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+            touchSessions.set(page, session);
+          } else {
+            await touchSessions.get(page)?.detach();
+            touchSessions.delete(page);
+          }
+        },
       },
       screenshotDirectory: results,
       expect: {

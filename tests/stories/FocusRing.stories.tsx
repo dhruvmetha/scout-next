@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
+import { Button } from '../../src/ui/Button';
 
 const label = 'Open sample';
 const meta = {
   title: 'Focus ring',
-  render: () => <button type="button">{label}</button>,
+  render: () => <Button variant="secondary">{label}</Button>,
 } satisfies Meta;
 
 export default meta;

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, spyOn, within } from 'storybook/test';
+import { expect, within } from 'storybook/test';
+import { Button } from '../../src/ui/Button';
 import { SplitView } from '../../src/ui/SplitView';
 
 const meta = {
@@ -7,10 +8,10 @@ const meta = {
   component: SplitView,
   args: {
     active: 'overview',
-    list: <section aria-label="Reading list"><button type="button">Open sample paper</button></section>,
-    detail: <section aria-label="Paper detail"><button type="button">Read summary</button></section>,
+    list: <section aria-label="Reading list"><Button variant="secondary">Open sample paper</Button></section>,
+    detail: <section aria-label="Paper detail"><Button variant="secondary">Read summary</Button></section>,
   },
-  decorators: [(Story) => <><Story /><button type="button">After panes</button></>],
+  decorators: [(Story) => <><Story /><Button variant="secondary">After panes</Button></>],
   parameters: {
     viewport: {
       options: {
@@ -21,16 +22,6 @@ const meta = {
         wide: { name: 'Wide', styles: { width: '1440px', height: '900px' } },
       },
     },
-  },
-  beforeEach: () => {
-    if (matchMedia('(pointer: coarse) and (hover: none)').matches) return;
-
-    // The desktop runner supplies the viewport while the fixture supplies touch input.
-    const match = window.matchMedia.bind(window);
-    const touch = spyOn(window, 'matchMedia').mockImplementation((query) =>
-      match(query.replace('(pointer: coarse) and (hover: none) and ', '')),
-    );
-    return () => { touch.mockRestore(); };
   },
 } satisfies Meta<typeof SplitView>;
 
@@ -84,7 +75,11 @@ export const IPadLandscape: Story = {
 
 export const SidewaysPhone: Story = {
   globals: { viewport: { value: 'sidewaysPhone' } },
-  play: onePane,
+  parameters: { touch: true },
+  play: async (context) => {
+    if (import.meta.env.MODE === 'test') await expect(matchMedia('(pointer: coarse) and (hover: none)').matches).toBe(true);
+    await onePane(context);
+  },
 };
 
 export const WidePaper: Story = {

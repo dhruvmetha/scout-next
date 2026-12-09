@@ -20,7 +20,7 @@ jobs:
           npm run tokens && npm run typecheck && npm run lint &&
           npm run lint:css && npm test && npm run build
   catalogue:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     env:
       PLAYWRIGHT_BROWSERS_PATH: '0'
     steps:
