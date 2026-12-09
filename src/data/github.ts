@@ -1,4 +1,12 @@
+import { gitBlobSha } from './git-blob';
+import { isRecord } from './json';
+
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
+
+export const mediaRepository = 'dhruvmetha/scholar-dashboard-media';
+export function isMediaAssetPath(value: unknown): value is string {
+  return typeof value === 'string' && /^thumbs\/[0-9a-f]{64}\.webp$/.test(value);
+}
 
 const MiB = 1024 * 1024;
 const fileCaps = new Map([
@@ -14,10 +22,6 @@ const contentsRoute = /^\/contents\/([^?]+)\?ref=[0-9a-f]{40}$/;
 const jsonMedia = 'application/vnd.github+json';
 const rawMedia = 'application/vnd.github.raw+json';
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function fileCap(path: string): number | undefined {
   if (path.includes('..')) return;
@@ -75,7 +79,8 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     signal.throwIfAborted();
     if (typeof url !== 'string') throw new Error('Inspection request denied');
     const route = url.startsWith(`${base}/`) ? url.slice(base.length) : '';
-    const raw = blobRoute.test(route);
+    const media = repo === mediaRepository && route.startsWith('/contents/') && isMediaAssetPath(route.slice(10));
+    const raw = media || blobRoute.test(route);
     if (token !== undefined) {
       const path = contentsRoute.exec(route)?.[1];
       if ((init?.method ?? 'GET') !== 'GET' || (
@@ -146,16 +151,18 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     const blob = await request(`${base}/git/blobs/${sha}`, { headers: { Accept: rawMedia } });
     const bytes = await readBytes(blob, size, signal);
     if (bytes.length !== size) throw new Error('GitHub blob size mismatch');
-    const header = new TextEncoder().encode(`blob ${String(size)}\0`);
-    const input = new Uint8Array(header.length + size);
-    input.set(header);
-    input.set(bytes, header.length);
-    const digest = await crypto.subtle.digest('SHA-1', input);
+    const actualSha = await gitBlobSha(bytes);
     signal.throwIfAborted();
-    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    if (hex !== sha) throw new Error('GitHub blob SHA mismatch');
+    if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
     return path.endsWith('.bin') ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
   }
 
-  return { head, readAt, request };
+  async function readMediaBytes(path: string) {
+    if (repo !== mediaRepository || token === undefined || !isMediaAssetPath(path)) {
+      throw new Error('Invalid private media read');
+    }
+    return readBytes(await request(`${base}/contents/${path}`), MiB, signal);
+  }
+
+  return { head, readAt, request, readMediaBytes };
 }

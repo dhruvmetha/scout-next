@@ -1,0 +1,47 @@
+.post {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-surface);
+}
+
+.overview {
+  display: grid;
+  gap: var(--space-4);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.overview::before {
+  position: absolute;
+  inset: var(--space-0);
+  content: '';
+}
+
+/* Keep selectable text and independent controls above the stretched link. */
+.overview > *,
+.post :is(button, video, iframe, a:not(.overview)) {
+  position: relative;
+}
+
+.overview > * {
+  margin: var(--space-0);
+}
+
+.takeaway {
+  font: var(--type-headline-weight) var(--type-headline-size)/var(--type-headline-line) var(--type-font-family);
+  letter-spacing: var(--type-headline-tracking);
+}
+
+.title {
+  font: var(--component-paper-post-title-weight) var(--component-paper-post-title-size)/var(--component-paper-post-title-line) var(--type-font-family);
+}
+
+.authors {
+  color: var(--color-text-secondary);
+  font: var(--type-footnote-weight) var(--type-footnote-size)/var(--type-footnote-line) var(--type-font-family);
+}

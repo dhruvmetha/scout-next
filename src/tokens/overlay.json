@@ -1,0 +1,27 @@
+{
+  "layer": {
+    "overlay": {"$type": "number", "$value": 1}
+  },
+  "overlay": {
+    "enter-opacity": {"$type": "number", "$value": 0},
+    "viewport-block": {"$type": "string", "$value": "100dvh"},
+    "viewport-inline": {"$type": "string", "$value": "100dvw"}
+  },
+  "safe-area": {
+    "top": {"$type": "string", "$value": "env(safe-area-inset-top, var(--space-0))"},
+    "right": {"$type": "string", "$value": "env(safe-area-inset-right, var(--space-0))"},
+    "bottom": {"$type": "string", "$value": "env(safe-area-inset-bottom, var(--space-0))"},
+    "left": {"$type": "string", "$value": "env(safe-area-inset-left, var(--space-0))"}
+  },
+  "sheet": {
+    "enter-offset": {"$type": "string", "$value": "100%"}
+  },
+  "component": {
+    "paper-media": {
+      "figure-panel": {"$type": "color", "$value": "{color.bg-canvas.light}"},
+      "video-ratio": {"$type": "string", "$value": "16 / 9"},
+      "caption-limit": {"$type": "string", "$value": "4lh"},
+      "full": {"$type": "string", "$value": "100%"}
+    }
+  }
+}

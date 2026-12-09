@@ -1,0 +1,89 @@
+.menu,
+.popover,
+.sheet {
+  z-index: var(--layer-overlay);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--color-bg-overlay);
+  color: var(--color-text-primary);
+}
+
+.menu,
+.popover {
+  border-radius: var(--radius-menu);
+  box-shadow: var(--elevation-menu);
+}
+
+:is(.menu, .popover)[data-state="open"] {
+  animation: appear var(--duration-menu) var(--easing-standard);
+}
+
+.menu {
+  max-inline-size: var(--radix-dropdown-menu-content-available-width, var(--overlay-viewport-inline));
+  max-block-size: var(--radix-dropdown-menu-content-available-height, var(--overlay-viewport-block));
+  padding: var(--space-4);
+}
+
+.popover {
+  max-inline-size: var(--radix-popover-content-available-width, var(--overlay-viewport-inline));
+  max-block-size: var(--radix-popover-content-available-height, var(--overlay-viewport-block));
+  padding: var(--space-16);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-inline-size: var(--size-target-touch);
+  min-block-size: var(--size-target-touch);
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-small);
+  font: var(--type-subhead-weight) var(--type-subhead-size)/var(--type-subhead-line) var(--type-font-family);
+}
+
+.item[data-highlighted] { background: var(--color-bg-raised); }
+.item[data-disabled] { color: var(--color-text-secondary); }
+
+@media (pointer: fine) {
+  .item {
+    min-inline-size: var(--size-target-pointer);
+    min-block-size: var(--size-target-pointer);
+  }
+}
+
+.scrim,
+.sheet {
+  position: fixed;
+}
+
+.scrim {
+  z-index: var(--layer-overlay);
+  inset: var(--space-0);
+}
+
+.sheet {
+  inset: auto var(--space-0) var(--space-0);
+  max-block-size: calc(var(--overlay-viewport-block) - var(--safe-area-top));
+  padding: var(--space-16) max(var(--space-16), var(--safe-area-right))
+    calc(var(--space-16) + var(--safe-area-bottom)) max(var(--space-16), var(--safe-area-left));
+  border-radius: var(--radius-sheet) var(--radius-sheet) var(--radius-row) var(--radius-row);
+  box-shadow: var(--elevation-sheet);
+}
+
+.sheet[data-state="open"] {
+  animation: slide-up var(--duration-sheet) var(--easing-standard);
+}
+
+.title {
+  margin: var(--space-0) var(--space-0) var(--space-16);
+  font: var(--type-title-3-weight) var(--type-title-3-size)/var(--type-title-3-line) var(--type-font-family);
+}
+
+@keyframes appear {
+  from { opacity: var(--overlay-enter-opacity); }
+}
+
+@keyframes slide-up {
+  from { transform: translateY(var(--sheet-enter-offset)); }
+}

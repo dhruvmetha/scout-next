@@ -1,0 +1,108 @@
+.figure,
+.clamped,
+.message,
+.message p,
+.title {
+  margin: var(--space-0);
+}
+
+.figureButton,
+.poster,
+.player {
+  display: block;
+  inline-size: var(--component-paper-media-full);
+  padding: var(--space-0);
+  border: none;
+}
+
+.figureButton,
+.fullFigure {
+  background: var(--component-paper-media-figure-panel);
+}
+
+.figureButton {
+  min-block-size: var(--size-target-touch);
+}
+
+.figureButton img {
+  display: block;
+  inline-size: var(--component-paper-media-full);
+  block-size: auto;
+}
+
+.poster,
+.player {
+  aspect-ratio: var(--component-paper-media-video-ratio);
+  background: var(--color-bg-raised);
+}
+
+.poster {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.poster img {
+  position: absolute;
+  inset: var(--space-0);
+  inline-size: var(--component-paper-media-full);
+  block-size: var(--component-paper-media-full);
+  object-fit: cover;
+}
+
+.playMark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: var(--size-target-touch);
+  block-size: var(--size-target-touch);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-overlay);
+  color: var(--color-text-primary);
+  font-size: var(--type-callout-size);
+}
+
+.caption {
+  margin-block-start: var(--space-8);
+  color: var(--color-text-secondary);
+  font: var(--type-reading-weight) var(--type-reading-size)/var(--type-reading-line) var(--type-font-family);
+  overflow-wrap: anywhere;
+}
+
+.clamped {
+  max-block-size: var(--component-paper-media-caption-limit);
+  overflow: hidden;
+}
+
+.message a {
+  color: var(--color-accent);
+}
+
+.dialog {
+  position: fixed;
+  z-index: var(--layer-overlay);
+  inset: var(--space-0);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: max(var(--space-12), var(--safe-area-top)) max(var(--space-12), var(--safe-area-right))
+    max(var(--space-12), var(--safe-area-bottom)) max(var(--space-12), var(--safe-area-left));
+  background: var(--color-bg-overlay);
+  color: var(--color-text-primary);
+}
+
+.dialogHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  font: var(--type-title-3-weight) var(--type-title-3-size)/var(--type-title-3-line) var(--type-font-family);
+}
+
+.fullFigure {
+  flex: auto;
+  min-block-size: var(--space-0);
+  object-fit: contain;
+}

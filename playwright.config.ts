@@ -3,7 +3,8 @@ import { defineConfig } from '@playwright/test';
 const baseURL = 'http://127.0.0.1:4173/scout-next/';
 
 export default defineConfig({
-  testDir: './tests/spike',
+  testDir: './tests',
+  testMatch: '**/*.spec.ts',
   outputDir: 'node_modules/.cache/playwright',
   use: { baseURL },
   projects: [

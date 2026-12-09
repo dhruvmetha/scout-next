@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, expectTypeOf, test } from 'vitest';
 import breakpoint from '../../src/tokens/breakpoint.json';
 import elevation from '../../src/tokens/elevation.json';
 import motion from '../../src/tokens/motion.json';
@@ -6,6 +6,7 @@ import radius from '../../src/tokens/radius.json';
 import size from '../../src/tokens/size.json';
 import space from '../../src/tokens/space.json';
 import type from '../../src/tokens/type.json';
+import type { LayoutGap } from '../../src/ui/Layout';
 import { srgb, table, tokenSection, tokenValues } from './design';
 
 const other = new Map(table('Other tokens').map(([kind, , values]) => [kind, values ?? '']));
@@ -47,8 +48,19 @@ test('Spacing, corners and targets stay on the documented pixel scales', () => {
   expect(tokenValues(size)).toStrictEqual({
     size: { target: namedDimensions(other.get('Targets') ?? '', 'px'), reading: px(Number(reading)) },
   });
-  const split = other.get('Breakpoint')?.match(/^(\d+)px/)?.[1];
-  expect(tokenValues(breakpoint)).toStrictEqual({ breakpoint: { split: px(Number(split)) } });
+});
+
+test('Breakpoints match the documented split width and sideways phone condition', () => {
+  const [, split = '', sidewaysPhone] = other.get('Breakpoint')?.match(/^(\d+)px[^`]+`([^`]+)`/) ?? [];
+  expect(tokenValues(breakpoint)).toStrictEqual({
+    breakpoint: { split: px(Number(split)), 'sideways-phone': sidewaysPhone },
+  });
+});
+
+test('Layout gaps accept spacing steps except the optical step', () => {
+  expectTypeOf<LayoutGap>().toExtend<string>();
+  expectTypeOf<'6px'>().not.toExtend<LayoutGap>();
+  expectTypeOf<'2'>().not.toExtend<LayoutGap>();
 });
 
 test('Motion uses the documented durations and easing', () => {

@@ -17,7 +17,7 @@
   },
   "include": [
     "src", "spikes", "tests", ".storybook/*.ts", ".storybook/*.tsx",
-    "vite.config.ts", "playwright.config.ts", "vitest.storybook.config.ts"
+    "playwright.config.ts", "vitest.storybook.config.ts"
   ],
-  "exclude": ["tests/rules/fixtures"]
+  "exclude": ["src/platform/sw.ts", "tests/rules/fixtures"]
 }

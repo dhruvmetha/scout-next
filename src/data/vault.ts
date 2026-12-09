@@ -1,3 +1,5 @@
+import { isRecord } from './json';
+
 const KDF = 'PBKDF2-SHA256';
 const ITERATIONS = 600000;
 const CHECK = 'scholar-notes-v1';
@@ -22,10 +24,6 @@ function decodeBase64(value: unknown) {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isTimestamp(value: unknown): boolean {

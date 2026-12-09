@@ -52,6 +52,10 @@ function architecture(path) {
           { from: local('data'), allow: { to: local(['data', 'platform']) } },
           { from: local('platform'), allow: { to: local('platform') } },
           {
+            from: local('platform', { fileInternalPath: 'sw.ts' }),
+            allow: { to: external('workbox-precaching') },
+          },
+          {
             from: local('platform', { fileInternalPath: 'reader/**' }),
             allow: { to: external('pdfjs-dist/**') },
           },
@@ -121,6 +125,12 @@ export default defineConfig(
     extends: [tseslint.configs.strictTypeChecked],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: root } },
     rules: { '@typescript-eslint/no-unsafe-type-assertion': 'error' },
+  },
+  {
+    files: ['src/platform/sw.ts', 'vite.config.ts'],
+    languageOptions: {
+      parserOptions: { projectService: false, project: ['tsconfig.sw.json', 'tsconfig.vite.json'] },
+    },
   },
   {
     files: ['**/*.{js,mjs,ts}'],

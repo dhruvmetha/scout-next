@@ -19,7 +19,7 @@ function mediaBlock(query, block) {
 
 const dictionary = new StyleDictionary({
   usesDtcg: true,
-  source: ['src/tokens/{color,type,space,radius,elevation,motion,size,breakpoint}.json'],
+  source: ['src/tokens/{color,type,space,radius,elevation,motion,size,breakpoint,overlay}.json'],
   hooks: {
     formats: {
       'scout/css': ({ dictionary: { allTokens } }) => {
@@ -67,9 +67,10 @@ const dictionary = new StyleDictionary({
           throw new Error('The split breakpoint and reduced duration are required');
         }
         return [
-          cssBlock(':root', [...shared, ...themes.dark]),
-          cssBlock(':root[data-theme="light"]', themes.light),
-          mediaBlock('prefers-color-scheme: light', cssBlock(':root[data-theme="system"]', themes.light)),
+          cssBlock(':root', shared),
+          cssBlock(':root, [data-theme="dark"], [data-theme="system"]', themes.dark),
+          cssBlock('[data-theme="light"]', themes.light),
+          mediaBlock('prefers-color-scheme: light', cssBlock('[data-theme="system"]', themes.light)),
           mediaBlock(`min-width: ${split}`, cssBlock(':root', responsive)),
           mediaBlock('prefers-reduced-motion: reduce', cssBlock(':root', durations.map((name) => [name, reducedDuration]))),
         ].join('\n\n') + '\n';
