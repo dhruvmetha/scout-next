@@ -1,0 +1,38 @@
+{
+  "index": {
+    "schema": 1,
+    "papers": {
+      "example-paper-amber": {
+        "figure": {
+          "thumb": "thumbs/de7454e197d239928d21dbc6a9d4d92a79774d368a2d75c795609e83066ffa56.webp",
+          "src": "https://figures.example.invalid/amber/3.png",
+          "caption": "Figure 3. Overview of the paper-folding rig. The left panel shows the adjustable guides before the fold, and the right panel shows the creased sheet after the guides retract. The dotted line marks the original position of the sheet.",
+          "n": 3,
+          "w": 16,
+          "h": 10
+        },
+        "video": {
+          "kind": "file",
+          "src": "https://projects.example.invalid/amber/demo.mp4",
+          "poster": "thumbs/de7454e197d239928d21dbc6a9d4d92a79774d368a2d75c795609e83066ffa56.webp",
+          "page": "https://projects.example.invalid/amber/"
+        }
+      }
+    }
+  },
+  "detail": {
+    "schema": 1,
+    "figures": [
+      {
+        "n": 3,
+        "caption": "Figure 3. Overview of the paper-folding rig. The left panel shows the adjustable guides before the fold, and the right panel shows the creased sheet after the guides retract. The dotted line marks the original position of the sheet.",
+        "src": "https://figures.example.invalid/amber/3.png"
+      },
+      {
+        "n": 1,
+        "caption": "Figure 1. The unfolded sheet.",
+        "src": "https://figures.example.invalid/amber/1.png"
+      }
+    ]
+  }
+}
