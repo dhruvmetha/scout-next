@@ -1,3 +1,5 @@
+import { gitBlobSha } from './git-blob';
+
 const raw = 'application/vnd.github.raw+json';
 const encode = new TextEncoder();
 
@@ -22,12 +24,7 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
   let sequence = 0;
 
   async function blob(bytes: Uint8Array<ArrayBuffer>) {
-    const header = encode.encode(`blob ${String(bytes.length)}\0`);
-    const input = new Uint8Array(header.length + bytes.length);
-    input.set(header);
-    input.set(bytes, header.length);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', input));
-    const sha = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const sha = await gitBlobSha(bytes);
     blobs.set(sha, bytes);
     return sha;
   }

@@ -1,3 +1,5 @@
+import { gitBlobSha } from './git-blob';
+
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
 
 const MiB = 1024 * 1024;
@@ -146,14 +148,9 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     const blob = await request(`${base}/git/blobs/${sha}`, { headers: { Accept: rawMedia } });
     const bytes = await readBytes(blob, size, signal);
     if (bytes.length !== size) throw new Error('GitHub blob size mismatch');
-    const header = new TextEncoder().encode(`blob ${String(size)}\0`);
-    const input = new Uint8Array(header.length + size);
-    input.set(header);
-    input.set(bytes, header.length);
-    const digest = await crypto.subtle.digest('SHA-1', input);
+    const actualSha = await gitBlobSha(bytes);
     signal.throwIfAborted();
-    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    if (hex !== sha) throw new Error('GitHub blob SHA mismatch');
+    if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
     return path.endsWith('.bin') ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
   }
 
