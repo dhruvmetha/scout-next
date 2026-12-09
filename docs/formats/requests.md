@@ -18,7 +18,7 @@ The owner page creates requests and stop files. The worker writes status and ret
 
 ## Fields
 
-- Add request `{schema, id, kind: "add", input, star, at}`. Input is trimmed, strips controls and is capped at 2,000 UTF-8 bytes. `star` is a legacy boolean. `at` and `next_at` timestamps use UTC seconds.
+- Add request `{schema, id, kind: "add", input, star, at}`. Replace each C0, DEL and C1 control in the input with a space, then trim. If it exceeds 2,000 UTF-8 bytes, cut between characters and trim again. `star` is a legacy boolean. `at` and `next_at` timestamps use UTC seconds.
 - Similar request `{schema, id, kind: "similar", at, key_id, public_key, nonce, ciphertext}`. The sealed object holds `title` and `abstract`. See [worker sealing key](seal.md) for the encryption and encoding.
 - Stop `{schema, id, at}`.
 - Status `{schema, id, kind, state, reason, at, next_at}` with nullable `next_at`. Add and legacy brief status can also carry `paper`, `added` (up to 20 `{id, title}` entries) and `existing` (up to 20 ids). States are `waiting`, `working`, `retrying`, `done`, `stopped` and `failed`. Similar status excludes `stopped` and permits `sealed` with `{key_id, nonce, ciphertext}`. A successful decrypted result has `{state: "done", papers}`. See `similarPapers` for the result fields.
@@ -29,7 +29,7 @@ Requests and stops are create-only. After a 422, acknowledge only if readback by
 
 ## Classic source
 
-`index.html:13664-13789` (path, JSON and write), `13799-13839` (status), `18141-18187`, `18220-18258`, `18319-18358` (sealed request and reply).
+`index.html:13664-13789` (path, JSON and write, including `requestInputFit` at `13693-13699`), `13799-13839` (status), `18141-18187`, `18220-18258`, `18319-18358` (sealed request and reply).
 
 ## Sample
 

@@ -20,9 +20,9 @@ The unlocked owner page, using the same branch for API and bridge turns. Local A
 
 All records carry `v`, `kind`, `target`, `vaultId` and `paper`. The latter three must match the identity being read.
 
-- `chat-catalog` adds `buckets`, `removed` (chat or upload id to tombstone), and `active`, either null or `{chatId, anchor, clock, device}`. `anchor` is a turn id or null.
-- `chat-bucket` adds `bucket` and `chats`. Each 32-hex-digit chat id maps to `{created, title, uploads, tips}`, with a title of at most 80 characters and arrays of upload ids and branch-tip turn ids.
-- `chat-turn` adds `chatId`, `turnId`, nullable `parent`, positive integer `clock`, `device`, epoch-seconds `created`, `source` (`api` or `bridge`), optional `sourceId`, nullable `model`, `user`, `assistant`, `images` and `status`. `user` has `text`, `quotes` (`{text, page}` with nullable page), `mentions` (`{id, title}`) and `auto`. `assistant` has `text`. `images` has `count`, `pages`, `crops` and optional `fingerprint`. `status` is `complete`, `stopped` or `interrupted`.
+- `chat-catalog` adds `buckets`, `removed` (chat or upload id to `true`), and `active`, either null or `{chatId, anchor, clock, device}`. `anchor` is a turn id or null.
+- `chat-bucket` adds `bucket` and `chats`. Each 32-hex-digit chat id maps to `{created, title, uploads, tips}`, with a finite epoch-seconds number for `created`, a title of at most 80 characters and arrays of upload ids and branch-tip turn ids.
+- `chat-turn` adds `chatId`, `turnId`, nullable `parent`, positive integer `clock`, `device`, epoch-seconds `created`, `source` (`api` or `bridge`), optional `sourceId`, nullable `model`, `user`, `assistant`, `images` and `status`. `user` has `text`, `quotes` (`{text, page}` with nullable page), `mentions` (`{id, title}`) and `auto`. `assistant` has `text`. Write `images` with `count`, `pages`, `crops` and `fingerprint` (null when unknown). `status` is `complete`, `stopped` or `interrupted`.
 
 ## Merge rule
 
@@ -32,7 +32,7 @@ Read the vault, index and chat files at the same head. Reuse matching ciphertext
 
 ## Classic source
 
-`index.html:4617`, `24192-24243` (identity, validation and merge), `24253-24284` (path and persistence), `24333-24379` (pinned read, write and acknowledgement), `24544-24564` (removal).
+`index.html:4617`, `24192-24243` (identity, `chatValidate` at `24202-24220` and `chatMergeCatalog` at `24226-24240`), `24253-24284` (path and persistence), `24300` (`chatNewSelected`), `24331` (`chatImages`), `24333-24379` (pinned read, write and acknowledgement), `24544-24564` (removal).
 
 ## Sample
 

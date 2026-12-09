@@ -13,13 +13,13 @@ The online owner page with notes unlocked. The same page removes the files after
 
 ## Schema version
 
-[Vault envelope](vault.md) v1 for the manifest. Its decrypted `v` and the binary part's authenticated context version are both 1.
+[Vault envelope](vault.md) v1 for the manifest, with a 256 KiB cap on the encrypted manifest file. Its decrypted `v` and the binary part's authenticated context version are both 1.
 
 ## Fields
 
-The decrypted manifest is `{v, kind: "upload-pdf", vaultId, upload, size, hash, nonce, parts}`. `size` counts plaintext bytes, up to 100 MiB. `hash` is the SHA-256 of the whole PDF. `nonce` is 32 lowercase hex digits. `parts` is an ordered list of `{sha, size}`, with Git blob SHA-1 and plaintext size. Normal parts are 4 MiB, with a smaller last part. The reader caps a part at 16 MiB and checks that lengths add up.
+The decrypted manifest is `{v, kind: "upload-pdf", vaultId, upload, size, hash, nonce, parts}`. `size` counts plaintext bytes, up to 100 MiB. `hash` is the SHA-256 of the whole PDF. `nonce` is 32 lowercase hex digits. `parts` is an ordered list of 1 to 1,024 `{sha, size}` entries. Each `sha` is the Git blob SHA-1 of the sealed part, including the IV and tag. Each `size` is the plaintext byte count, from 1 byte to 16 MiB. Normal parts are 4 MiB, with a smaller last part. The reader checks that the lengths add up.
 
-A binary part is 12 raw IV bytes followed by AES-GCM ciphertext and the 16-byte tag. The UTF-8 additional data is `scout-upload-pdf/1/<vault-id>/<upload-id>/<nonce>/<zero-based-index>/<part-count>`. Verify sealed length and Git blob SHA before decrypting, then plaintext length and final SHA-256.
+A binary part is 12 raw IV bytes followed by AES-GCM ciphertext and the 16-byte tag. Seal each part directly with the notes vault key (`c.key`). The UTF-8 additional data is `scout-upload-pdf/1/<vault-id>/<upload-id>/<nonce>/<zero-based-index>/<part-count>`. Verify sealed length and Git blob SHA before decrypting, then plaintext length and final SHA-256.
 
 ## Merge rule
 
@@ -27,7 +27,7 @@ Publish manifest and blobs in one commit on a pinned head. If the folder has any
 
 ## Classic source
 
-`index.html:4618` (caps), `18442-18554` (paths, bytes, validation and commit), `18619-18668` (scan and cleanup).
+`index.html:4616-4618` (`privatePathCap`), `18442-18500` (paths and `upPdfCapture` at `18449-18452`), `18501-18527` (`upPdfPublish`), `18535-18554` (`upPdfFetch`), `18619-18668` (scan and cleanup).
 
 ## Sample
 

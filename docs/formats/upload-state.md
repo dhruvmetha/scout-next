@@ -21,20 +21,20 @@ The unlocked owner page, through its [upload state database](scholar_upload_stat
 | Feature | Value |
 | --- | --- |
 | `review` | `folderId`, `done`, `toRead` and `read`, each paired with its own clock `folderAt`, `doneAt`, `toReadAt` and `readAt`. |
-| `brief` | `{v, at, headline, summary, authors, abstract, title}`, the upload summary. |
-| `similar` | `{v, state, at, attempts}`, with `request_id`, `retry_at` and `key_reloaded` for an in-flight lookup or retry, or `papers` when done. Each result has `paper_id`, `title`, `venue`, `year`, `url`, `closeness`, `in_library` and `library_row_id`. |
-| `lists` | List name to `{on, at, listId?}`; `listId` follows a renamed definition. |
+| `brief` | `{v, at, headline, summary, authors, abstract, title}`, the upload summary. Limits in UTF-16 code units are `headline` 300, `summary` 4,000, `authors` 2,000, `abstract` 16,000 and `title` 500. |
+| `similar` | `{v, state, at, attempts}`, with `request_id`, epoch-millisecond `retry_at` and `key_reloaded` for an in-flight lookup or retry, or `papers` when done. Each result has `paper_id` (positive safe integer), `title`, `venue`, `year`, `url`, `closeness` (`Very close`, `Close` or `Related`), `in_library` and `library_row_id`. |
+| `lists` | List name to `{on, at, listId?}`. A list name is at most 200 UTF-16 code units. `listId` is a string of at most 1,000 UTF-16 code units and follows a renamed definition. |
 | `questions` | `{v, at, data}`, where `data` is the [brief answer document](briefs.md) bound to this upload. |
 
 Each feature is an object. Unknown feature names matching the wire grammar are retained by the merge.
 
 ## Merge rule
 
-Any removal wins. Keep the latest removal timestamp. Merge review values independently by their clocks, resolving equal clocks with serialized value order. Summary, questions, each list entry and unknown features use the later `at` and lexical JSON order on ties. For Similar papers, done beats other states, then higher attempt count wins, then failed beats waiting, then the later time and lexical JSON ordering decide. Repair the upload row and older notes copies from the joined record. The page merges remote state at the pinned notes commit parent and retries with a fresh read on conflict.
+Any removal wins. Keep the latest removal timestamp. Merge review values independently by their clocks. On equal clocks, keep the value with the lexically greater `JSON.stringify` output. Summary, questions, each list entry and unknown features use the later `at`. For Similar papers, done beats other states, then higher attempt count wins, then failed beats waiting, then the later time wins. Break remaining ties by keeping the lexically greater raw `JSON.stringify` output, preserving object property order. Repair the upload row and older notes copies from the joined record. The page merges remote state at the pinned notes commit parent and retries with a fresh read on conflict.
 
 ## Classic source
 
-`index.html:17242-17254`, `17609-17674` (path, features and merge), `17789-17822` (repair), `17923-17928`, `17983-18000` (summary), `18189-18233` (similar), `20352-20363` (push).
+`index.html:17241-17252` (`mergeUploadReview`), `17609-17674` (path, features and merge, including `mergeUploadLists` at `17630-17638`), `17789-17822` (repair), `17923-17927` (`mergeUploadBrief`), `17985-17997` (`validateUploadBrief` and `uploadBriefValue`), `18193-18200` (`similarMerge`), `18220-18232` (`similarPapers`), `18279-18283` (`similarUnanswered`), `20352-20363` (push).
 
 ## Sample
 

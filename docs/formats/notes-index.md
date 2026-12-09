@@ -12,7 +12,7 @@ The owner page, after working in the vault. The worker leaves it alone.
 
 ## Schema version
 
-[Vault envelope](vault.md) v1 containing an object with `v: 1`.
+[Vault envelope](vault.md) v1 containing an object with `v: 1`. The encrypted file has a 4 MiB cap.
 
 ## Fields
 
@@ -23,11 +23,11 @@ The owner page, after working in the vault. The worker leaves it alone.
 
 ## Merge rule
 
-Merge paper entries by `updated`, with the first entry winning ties. Keep zero entries to prevent resurrecting cleared counts. Take the newer whole color map, first on ties. Merge reading and list times by their own clocks. List maps use own properties, including names like `__proto__`, and preserve the multi-interest choice only while its first entry matches the legacy value. Merge upload rows and folders by their own rules. The r49 save pins all notes reads to its commit parent, retries up to four times and leaves edits pending for a retry in 30 seconds if it fails.
+Merge paper entries by `updated`, with the first entry winning ties. Keep zero entries to prevent resurrecting cleared counts. Take the newer whole color map, first on ties. Merge reading and list times by their own clocks. List maps use own properties, including names like `__proto__`, and preserve the multi-interest choice only while its first entry matches the legacy value. Merge upload rows and folders by their own rules. The r49 save pins all notes reads to its commit parent and allows up to four attempts on conflict. If the save fails, it leaves edits pending for a retry in 30 seconds.
 
 ## Classic source
 
-`index.html:6333`, `20142-20166` (fields), `20237-20261` (local write), `20288-20303` (merge), `20339-20417` (push), `20628-20630`, `20778-20789` (counts).
+`index.html:4616-4626` (`privatePathCap`), `6333`, `20142-20166` (fields), `20237-20261` (local write), `20288-20303` (merge), `20330-20417` (`pushNotes`, conflict retry at `20388`), `20628-20630`, `20778-20789` (counts).
 
 ## Sample
 
