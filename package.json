@@ -12,7 +12,7 @@
     "typecheck": "tsc",
     "lint": "eslint . --max-warnings 0",
     "lint:css": "node scripts/check-css-location.mjs && stylelint \"src/ui/**/*.css\"",
-    "test": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" vitest run --exclude 'tests/spike/**'",
+    "test": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" vitest run --exclude 'tests/**/*.spec.ts'",
     "test:e2e": "mkdir -p .tmp && export TMPDIR=\"$PWD/.tmp\" PLAYWRIGHT_BROWSERS_PATH=0 && playwright install chromium webkit && playwright test",
     "build": "vite build",
     "storybook": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.tmp\" XDG_STATE_HOME=\"$PWD/.tmp\" storybook dev --host 127.0.0.1 --port 6006",
