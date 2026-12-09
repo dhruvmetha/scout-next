@@ -1,1 +1,1 @@
-export { value } from '../data/Value';
+export * from '../data/React';

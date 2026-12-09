@@ -1,4 +1,4 @@
-/node_modules/
+/.tmp/
 /dist/
 /src/tokens/build/
 node_modules/

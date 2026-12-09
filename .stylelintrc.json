@@ -8,12 +8,12 @@
       "easing-function", "shadow"
     ],
     "declaration-property-value-disallowed-list": {
-      "/.*/": ["/\\bvar\\([^,()]+,(?!\\s*(?:var\\([^,()]+,\\s*)*var\\([^,()]+\\)\\s*\\))/i"]
+      "/.*/": ["/\\b(?:var|env)\\([^,()]+,(?!\\s*(?:var\\([^,()]+,\\s*)*var\\([^,()]+\\)\\s*\\))/i"]
     },
     "declaration-no-important": true,
     "no-unknown-custom-properties": true,
     "property-disallowed-list": ["/^--/"],
-    "at-rule-disallowed-list": ["font-face", "import", "property"],
+    "at-rule-disallowed-list": ["font-face", "import", "property", "container"],
     "media-feature-name-disallowed-list": ["/(?:^|-)(?:width|height)$/"]
   }
 }

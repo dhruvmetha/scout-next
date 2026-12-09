@@ -11,3 +11,7 @@ The baseline is the classic Scout r49 release. [Classic baseline](classic-baseli
 For areas that span windows, the vault codec and notes race belong to windows 2-3, the shared paper view to 4-5, reader and PDF retention work to 8-9, Ten questions and Settings and copies to 10-11, and the site update and offline lifecycle to 12-13. Classic chat uses Golos Text. The rebuild uses Inter throughout as the plan requires.
 
 Run `npx vitest run tests/parity` from Scout Next to check the ledger and inventories without the classic checkout.
+
+## Reader spike
+
+The [iPad check](https://dhruvmetha.github.io/scout-next/spike-reader/?pdf=https://arxiv.org/pdf/2410.24164) is pending. On iPad, highlight a phrase, write over a word with Pencil, scroll with a finger, and zoom from 100% to 300% and back. Check that the marks stay on the words and that a finger never draws.

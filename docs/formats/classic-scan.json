@@ -1,67 +1,54 @@
 {
   "indexedDB": {
-    "scholar_notes": [
-      4172,
-      20000,
-      20036
-    ],
-    "scholar_pdfs": [
-      4172,
-      16646
-    ],
-    "scholar_chats": [
-      4172,
-      24072
-    ],
-    "scholar_mycopy": [
-      4172,
-      27054,
-      27266
-    ],
-    "scholar_upload_state": [
-      4172,
-      17609,
-      17680,
-      17706
+    "scholar_library_cache_fence": [
+      4851
     ],
     "scholar_library_cache": [
-      4827,
       4951,
       5057
     ],
-    "scholar_library_cache_fence": [
-      4846,
-      4851
+    "scholar_pdfs": [
+      16646
     ],
     "scholar_kept": [
-      16677,
-      16694,
       16701
+    ],
+    "scholar_upload_state": [
+      17680,
+      17706
+    ],
+    "scholar_notes": [
+      20000,
+      20036
+    ],
+    "scholar_chats": [
+      24072
+    ],
+    "scholar_mycopy": [
+      27054,
+      27266
     ]
   },
   "localStorage": {
     "scholar_target_v1": [
-      3822
-    ],
-    "scholar_pat_verified_v1": [
-      3822
-    ],
-    "scholar_token_meta_v1": [
-      3855
+      3830,
+      4155,
+      4178,
+      4186,
+      4187
     ],
     "scholar_token_link_v1": [
-      3855
+      3879,
+      3884,
+      3903,
+      16148
     ],
     "gh_pat": [
       3893,
-      4158,
-      4183,
       4196,
       4197,
       4227,
       4384,
-      5415,
-      16020,
       16030,
       16050,
       16147,
@@ -77,24 +64,36 @@
       27022,
       27032
     ],
+    "scholar_token_meta_v1": [
+      3893,
+      3902,
+      3921,
+      16148
+    ],
     "scout_text_read_v1": [
-      4114
+      4119,
+      4128
     ],
     "scout_text_notes_v1": [
-      4114
+      4119,
+      4128
+    ],
+    "scholar_pat_verified_v1": [
+      4192,
+      4199,
+      16147,
+      16192
     ],
     "gh_pat_ok": [
-      4158,
-      4183,
-      16038
-    ],
-    "claude_api_key": [
-      4158,
-      4183,
-      24008
+      4198,
+      4201,
+      16147,
+      16192
     ],
     "scholar_library_cache_erasure": [
-      4899
+      4900,
+      4904,
+      4908
     ],
     "scholar_list_order": [
       5328,
@@ -104,100 +103,150 @@
       5328,
       22418
     ],
+    "scholar_panel_tab": [
+      5328,
+      23013
+    ],
+    "scholar_panel_layout": [
+      5328,
+      22173
+    ],
+    "scholar_uploads_v1": [
+      5334,
+      17934,
+      17936,
+      18052,
+      18104,
+      18262,
+      18304
+    ],
+    "scholar_review_folders_v1": [
+      5335,
+      17312,
+      17315,
+      17335,
+      17341,
+      20237
+    ],
+    "scholar_upload_removals_v1": [
+      5337,
+      17833
+    ],
     "claude_bridge_token": [
       5339,
       23030
     ],
+    "scholar_last_seen_v1": [
+      5341,
+      7150
+    ],
     "scholar_unpushed_v1": [
-      5796
+      6053,
+      6056,
+      6057
     ],
     "scholar_list_meta_v1": [
-      6135
+      6293,
+      6318,
+      6332,
+      14340
     ],
     "scholar_list_sort": [
-      6135
+      6373,
+      6377
     ],
     "scholar_reader_dark": [
       7069,
-      16600
-    ],
-    "scholar_last_seen_v1": [
-      7143
-    ],
-    "scholar_project_v1": [
-      8287
+      18946,
+      19748
     ],
     "scholar_feed_sort_v1": [
-      8298
+      8551,
+      8553
     ],
     "scholar_following_sort_v1": [
-      8299
+      8551,
+      8553
     ],
     "scholar_listpage_sort_v1": [
-      8299
+      8551,
+      8553
     ],
     "scholar_search_sort_v1": [
-      8299
+      8551,
+      8553
     ],
     "scholar_filters_v2": [
-      8305
+      8699,
+      8709
     ],
     "scholar_filters_v1": [
-      8305
+      8699
+    ],
+    "scholar_project_v1": [
+      10239,
+      10242
     ],
     "scholar_list_evidence_v1": [
-      10258
+      10263,
+      10268,
+      10271
     ],
     "scholar_requests_v1": [
-      13665
+      13724,
+      13730,
+      13745
     ],
     "scholar_last_saved": [
-      16082
+      16094,
+      16544
     ],
     "claude_bridge_local_token": [
       16148,
       27148,
       27174
     ],
-    "scholar_reader_pos_v1": [
-      16600
-    ],
-    "scholar_review_folders_v1": [
-      17223
-    ],
-    "scholar_uploads_v1": [
-      17831
-    ],
-    "scholar_upload_removals_v1": [
-      17831
-    ],
     "scholar_upload_brief_tries_v1": [
-      17983
+      18000,
+      18002
     ],
     "scholar_similar_keys_v1": [
-      18189
+      18202,
+      18206,
+      18207,
+      18357
     ],
     "scholar_upload_pdf_sync_v1": [
-      18442
+      18480,
+      18481
     ],
     "scholar_reading_v1": [
-      19445
+      19461,
+      19466,
+      19469,
+      19477
+    ],
+    "scholar_reader_pos_v1": [
+      19467,
+      19507
     ],
     "scholar_pencil_v1": [
-      21727
+      21728,
+      21735
     ],
     "scholar_pen_hl": [
       21736,
       21737
     ],
-    "scholar_panel_layout": [
-      22163
-    ],
     "scholar_panel_frac_side": [
-      22273
+      22274,
+      22283,
+      22298
     ],
     "scholar_panel_frac": [
-      22273
+      22274,
+      22283,
+      22298
     ],
     "scholar_hw_color": [
       22699,
@@ -207,15 +256,13 @@
       22995,
       23001
     ],
-    "scholar_panel_tab": [
-      23011
-    ],
     "claude_bridge_token_origin": [
       23030,
       27148
     ],
     "scout_chat_text_v1": [
-      23120
+      23123,
+      23186
     ],
     "chat_effort": [
       23308,
@@ -224,6 +271,10 @@
     "scholar_recent_reads": [
       23635,
       23637
+    ],
+    "claude_api_key": [
+      24035,
+      24036
     ]
   },
   "sessionStorage": {

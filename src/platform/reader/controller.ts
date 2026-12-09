@@ -33,10 +33,13 @@ export class ReaderController {
   constructor(host: HTMLElement) {
     host.style.overflow = 'auto';
     this.#frame.style.overflow = 'clip';
-    Object.assign(this.#page.style, { position: 'relative', transformOrigin: '0 0' });
-    Object.assign(this.#overlay.style, {
-      position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none',
-    });
+    this.#page.style.position = 'relative';
+    this.#page.style.transformOrigin = '0 0';
+    this.#overlay.style.position = 'absolute';
+    this.#overlay.style.inset = '0';
+    this.#overlay.style.width = '100%';
+    this.#overlay.style.height = '100%';
+    this.#overlay.style.pointerEvents = 'none';
     this.#overlay.setAttribute('aria-hidden', 'true');
     this.#highlightLayer.setAttribute('fill', 'var(--color-selected)');
     this.#inkLayer.setAttribute('fill', 'none');
@@ -123,7 +126,9 @@ export class ReaderController {
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
-    Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%' });
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     const rendering = this.#pdfPage.render({ canvas, viewport });
     this.#rendering = rendering;
     try {

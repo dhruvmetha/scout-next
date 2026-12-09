@@ -31,7 +31,7 @@ function luminance(components: number[]) {
 
 test('The pair list covers text, the accent button, selected rows and control indicators', () => {
   const required = [
-    ...['text-primary', 'text-secondary'].flatMap((foreground) =>
+    ...['text-primary', 'text-secondary', 'accent', 'danger', 'success'].flatMap((foreground) =>
       textBackgrounds.map((background) => ({ foreground, background, minimum: 4.5 }))),
     { foreground: 'text-on-accent', background: 'accent', minimum: 4.5 },
     { foreground: 'text-primary', background: 'selected', minimum: 4.5 },

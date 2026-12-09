@@ -36,7 +36,7 @@ test('each ledger row has a classic function and the window that owns it', () =>
   ] as const;
 
   for (const [id, area, , source, , owner] of readCsv('ledger')) {
-    expect(source, id).toMatch(/^\w+:\d+$/);
+    expect(source, id).toMatch(/^\w+:[1-9]\d*$/);
     const window = splitOwners.find(([ids]) => ids.test(id ?? ''))?.[1]
       ?? owners.get(area ?? '');
     expect(window, id).toBeDefined();

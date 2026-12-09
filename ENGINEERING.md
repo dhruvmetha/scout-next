@@ -91,7 +91,7 @@ Until switch day the preview shares an origin with classic (design document, sec
 
 ## 9. Tests
 
-- Unit and component tests use Vitest and Testing Library, querying by role and visible text. Check: `testing-library` ESLint plugin.
+- Unit and component tests use Vitest and Testing Library, querying by role and visible text. Check: `testing-library` ESLint plugin from the first component window.
 - Browser tests use Playwright on Chromium and WebKit, with role locators. Check: review.
 - Every component state has a Storybook story with an axe check and an approved screenshot. Check: Storybook test runner in CI.
 - Fixtures are made up. No real paper id, title, note, token or key is ever committed. Check: review.

@@ -16,3 +16,7 @@ body {
   line-height: var(--type-body-line);
   font-weight: var(--type-body-weight);
 }
+
+button {
+  font-family: inherit;
+}

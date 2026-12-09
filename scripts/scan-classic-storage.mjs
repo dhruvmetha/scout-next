@@ -1,13 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const source = readFileSync(process.env.CLASSIC_INDEX, 'utf8');
-const scan = { indexedDB: {}, localStorage: {}, sessionStorage: {}, dataRepo: {} };
-
-const sessionKeys = new Set([...source.matchAll(/sessionStorage\.(?:getItem|setItem|removeItem)\('([^']+)'/g)].map(match => match[1]));
-const literals = new Map([...source.matchAll(/\bconst (\w+) = '([\w-]+)'/g)].map(([, name, value]) => [name, value]));
-const databases = new Set([...source.matchAll(/indexedDB\.open\(('([\w-]+)'|\w+),/g)]
-  .map(([, name, value]) => value ?? literals.get(name)));
-
 // The page builds these paths from several literals and IDs.
 const families = {
   'annotations/<paper-id>.json': /(?:nf(?:Load|Get|Save)|ghNoteRead)\((?:p\.|obj\.)?id\s*\+\s*'\.json'|name = p\.id \+ '\.json'/,
@@ -24,27 +16,55 @@ const families = {
   'requests/<request-id>.status.json': /requestPath\(local\.request\.id, 'status'\)|files\.get\(r\.id \+ '\.status\.json'\)/,
 };
 
-for (const [index, line] of source.split('\n').entries()) {
-  const hits = { indexedDB: new Set(), localStorage: new Set(), sessionStorage: new Set(), dataRepo: new Set() };
-  for (const [, name] of line.matchAll(/indexedDB\.(?:open|deleteDatabase)\((\w+)[,)]/g)) {
-    if (literals.has(name)) hits.indexedDB.add(literals.get(name));
+export function scanClassicStorage(source) {
+  const scan = {
+    indexedDB: Object.create(null), localStorage: Object.create(null),
+    sessionStorage: Object.create(null), dataRepo: Object.create(null),
+  };
+  const keys = new Map();
+  const binding = /\w+\s*=\s*(?:'[^'\n]*'|"[^"\n]*"|`[^`\n]*`)/.source;
+  for (const [, bindings] of source.matchAll(new RegExp(`\\bconst\\s+(${binding}(?:\\s*,\\s*${binding})*)`, 'g'))) {
+    for (const [, name, value] of bindings.matchAll(/(\w+)\s*=\s*['"`]([\w-]+)['"`]/g)) keys.set(name, [value]);
   }
-  for (const [, literal] of line.matchAll(/['"`]([\w./-]+)['"`]/g)) {
-    if (databases.has(literal)) hits.indexedDB.add(literal);
-    else if (sessionKeys.has(literal)) hits.sessionStorage.add(literal);
-    else if (/^(?:(?:scholar_|scout_|claude_bridge_|chat_)[\w-]+|gh_pat(?:_ok)?|claude_api_key)$/.test(literal)) hits.localStorage.add(literal);
 
-    if (/^(?:_vault|_index|up-review-folders-v1)\.json$/.test(literal)) hits.dataRepo.add('annotations/' + literal);
-    else if (/^(?:annotations\/|briefs\/|daily\/|seal\/)[\w.-]+\.json$|^[a-z][\w-]*\.(?:csv|json)$/.test(literal)
-      && !['catalog.json', 'manifest.json', 'brief_recipe.json'].includes(literal)) hits.dataRepo.add(literal);
+  for (const [, name, body] of source.matchAll(/\b([A-Z][A-Z_]+)\s*=\s*\{([^{}\n]*)\}/g)) {
+    const values = [];
+    for (const [, property, , literal, constant] of body.matchAll(/(?:^|,)\s*(\w+):\s*(?:(['"`])([\w-]+)\2|(\w+))(?=\s*(?:,|$))/g)) {
+      const propertyKeys = literal ? [literal] : keys.get(constant) ?? [];
+      keys.set(`${name}.${property}`, propertyKeys);
+      values.push(...propertyKeys);
+    }
+    keys.set(`${name}[]`, values);
   }
-  for (const [path, pattern] of Object.entries(families)) {
-    if (pattern.test(line)) hits.dataRepo.add(path);
+  for (const [, name, , first, , second] of source.matchAll(/\bfunction (\w+)\(\)\s*\{\s*return [^;\n]+\?\s*(['"`])([\w-]+)\2\s*:\s*(['"`])([\w-]+)\4\s*;/g)) {
+    keys.set(`${name}()`, [first, second]);
   }
-  for (const [kind, names] of Object.entries(hits)) {
-    for (const name of names) (scan[kind][name] ??= []).push(index + 1);
+
+  for (const [index, line] of source.split('\n').entries()) {
+    const hits = { indexedDB: new Set(), localStorage: new Set(), sessionStorage: new Set(), dataRepo: new Set() };
+    for (const [, database, storage, , literal, expression] of line.matchAll(/\b(?:(indexedDB)\.(?:open|deleteDatabase)|(localStorage|sessionStorage)\.(?:getItem|setItem|removeItem)|checkedStorage(?:Set|Remove)|private(?:Set|Remove))\(\s*(?:(['"`])([\w-]+)\3|(\w+(?:\.\w+|\[\w+\]|\(\))?))\s*(?=[,)])/g)) {
+      const kind = database ?? storage ?? 'localStorage';
+      for (const key of literal ? [literal] : keys.get(expression?.replace(/\[\w+\]/, '[]')) ?? []) {
+        hits[kind].add(key);
+      }
+    }
+    for (const [, literal] of line.matchAll(/['"`]([\w./-]+)['"`]/g)) {
+      if (/^(?:_vault|_index|up-review-folders-v1)\.json$/.test(literal)) hits.dataRepo.add('annotations/' + literal);
+      else if (/^(?:annotations\/|briefs\/|daily\/|seal\/)[\w.-]+\.json$|^[a-z][\w-]*\.(?:csv|json)$/.test(literal)
+        && !['catalog.json', 'manifest.json', 'brief_recipe.json'].includes(literal)) hits.dataRepo.add(literal);
+    }
+    for (const [path, pattern] of Object.entries(families)) {
+      if (pattern.test(line)) hits.dataRepo.add(path);
+    }
+    for (const [kind, names] of Object.entries(hits)) {
+      for (const name of names) (scan[kind][name] ??= []).push(index + 1);
+    }
   }
+  return scan;
 }
 
-writeFileSync(new URL('../docs/formats/classic-scan.json', import.meta.url), JSON.stringify(scan, null, 2) + '\n');
-for (const [kind, entries] of Object.entries(scan)) console.log(kind + ': ' + Object.keys(entries).length);
+if (import.meta.main) {
+  const scan = scanClassicStorage(readFileSync(process.env.CLASSIC_INDEX, 'utf8'));
+  writeFileSync(new URL('../docs/formats/classic-scan.json', import.meta.url), JSON.stringify(scan, null, 2) + '\n');
+  for (const [kind, entries] of Object.entries(scan)) console.log(kind + ': ' + Object.keys(entries).length);
+}

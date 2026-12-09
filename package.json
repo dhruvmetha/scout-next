@@ -12,8 +12,8 @@
     "typecheck": "tsc",
     "lint": "eslint . --max-warnings 0",
     "lint:css": "node scripts/check-css-location.mjs && stylelint \"src/ui/**/*.css\"",
-    "test": "vitest run --exclude 'tests/spike/**'",
-    "test:e2e": "export PLAYWRIGHT_BROWSERS_PATH=\"${PLAYWRIGHT_BROWSERS_PATH:-0}\" && playwright install chromium webkit && playwright test",
+    "test": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" vitest run --exclude 'tests/spike/**'",
+    "test:e2e": "mkdir -p .tmp && export TMPDIR=\"$PWD/.tmp\" PLAYWRIGHT_BROWSERS_PATH=0 && playwright install chromium webkit && playwright test",
     "build": "vite build"
   },
   "dependencies": {
@@ -28,7 +28,6 @@
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
     "eslint": "10.16.0",
     "eslint-plugin-boundaries": "7.4.5",
     "eslint-plugin-jsx-a11y": "6.10.2",

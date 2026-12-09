@@ -1,1 +1,2 @@
 .bad { color: var(--color-text-primary, #fff); }
+.bad { padding: env(safe-area-inset-left, 7px); }
