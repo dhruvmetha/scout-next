@@ -1,0 +1,432 @@
+{
+  "indexedDB": {
+    "scholar_notes": [
+      4172,
+      20000,
+      20036
+    ],
+    "scholar_pdfs": [
+      4172,
+      16646
+    ],
+    "scholar_chats": [
+      4172,
+      24072
+    ],
+    "scholar_mycopy": [
+      4172,
+      27054,
+      27266
+    ],
+    "scholar_upload_state": [
+      4172,
+      17609,
+      17680,
+      17706
+    ],
+    "scholar_library_cache": [
+      4827,
+      4951,
+      5057
+    ],
+    "scholar_library_cache_fence": [
+      4846,
+      4851
+    ],
+    "scholar_kept": [
+      16677,
+      16694,
+      16701
+    ]
+  },
+  "localStorage": {
+    "scholar_target_v1": [
+      3822
+    ],
+    "scholar_pat_verified_v1": [
+      3822
+    ],
+    "scholar_token_meta_v1": [
+      3855
+    ],
+    "scholar_token_link_v1": [
+      3855
+    ],
+    "gh_pat": [
+      3893,
+      4158,
+      4183,
+      4196,
+      4197,
+      4227,
+      4384,
+      5415,
+      16020,
+      16030,
+      16050,
+      16147,
+      16192,
+      16463,
+      18705,
+      18708,
+      18752,
+      18756,
+      18797,
+      18854,
+      20056,
+      27022,
+      27032
+    ],
+    "scout_text_read_v1": [
+      4114
+    ],
+    "scout_text_notes_v1": [
+      4114
+    ],
+    "gh_pat_ok": [
+      4158,
+      4183,
+      16038
+    ],
+    "claude_api_key": [
+      4158,
+      4183,
+      24008
+    ],
+    "scholar_library_cache_erasure": [
+      4899
+    ],
+    "scholar_list_order": [
+      5328,
+      13346
+    ],
+    "scholar_rn_sort": [
+      5328,
+      22418
+    ],
+    "claude_bridge_token": [
+      5339,
+      23030
+    ],
+    "scholar_unpushed_v1": [
+      5796
+    ],
+    "scholar_list_meta_v1": [
+      6135
+    ],
+    "scholar_list_sort": [
+      6135
+    ],
+    "scholar_reader_dark": [
+      7069,
+      16600
+    ],
+    "scholar_last_seen_v1": [
+      7143
+    ],
+    "scholar_project_v1": [
+      8287
+    ],
+    "scholar_feed_sort_v1": [
+      8298
+    ],
+    "scholar_following_sort_v1": [
+      8299
+    ],
+    "scholar_listpage_sort_v1": [
+      8299
+    ],
+    "scholar_search_sort_v1": [
+      8299
+    ],
+    "scholar_filters_v2": [
+      8305
+    ],
+    "scholar_filters_v1": [
+      8305
+    ],
+    "scholar_list_evidence_v1": [
+      10258
+    ],
+    "scholar_requests_v1": [
+      13665
+    ],
+    "scholar_last_saved": [
+      16082
+    ],
+    "claude_bridge_local_token": [
+      16148,
+      27148,
+      27174
+    ],
+    "scholar_reader_pos_v1": [
+      16600
+    ],
+    "scholar_review_folders_v1": [
+      17223
+    ],
+    "scholar_uploads_v1": [
+      17831
+    ],
+    "scholar_upload_removals_v1": [
+      17831
+    ],
+    "scholar_upload_brief_tries_v1": [
+      17983
+    ],
+    "scholar_similar_keys_v1": [
+      18189
+    ],
+    "scholar_upload_pdf_sync_v1": [
+      18442
+    ],
+    "scholar_reading_v1": [
+      19445
+    ],
+    "scholar_pencil_v1": [
+      21727
+    ],
+    "scholar_pen_hl": [
+      21736,
+      21737
+    ],
+    "scholar_panel_layout": [
+      22163
+    ],
+    "scholar_panel_frac_side": [
+      22273
+    ],
+    "scholar_panel_frac": [
+      22273
+    ],
+    "scholar_hw_color": [
+      22699,
+      22723
+    ],
+    "claude_bridge_url": [
+      22995,
+      23001
+    ],
+    "scholar_panel_tab": [
+      23011
+    ],
+    "claude_bridge_token_origin": [
+      23030,
+      27148
+    ],
+    "scout_chat_text_v1": [
+      23120
+    ],
+    "chat_effort": [
+      23308,
+      23314
+    ],
+    "scholar_recent_reads": [
+      23635,
+      23637
+    ]
+  },
+  "sessionStorage": {
+    "owner_toast": [
+      16070,
+      16074,
+      16115,
+      16139,
+      16153
+    ],
+    "scholar_upload_pending_v1": [
+      18681,
+      18686
+    ]
+  },
+  "dataRepo": {
+    "papers_state.csv": [
+      4211,
+      4793
+    ],
+    "people_database.csv": [
+      4215,
+      4793
+    ],
+    "daily/current.json": [
+      4619,
+      4645,
+      10546,
+      16183
+    ],
+    "daily_handled.json": [
+      4620,
+      4645,
+      4793,
+      10547,
+      16223
+    ],
+    "papers_database.csv": [
+      4621,
+      4792,
+      5973,
+      5988,
+      6563,
+      6924,
+      6925,
+      11001,
+      11012,
+      11015
+    ],
+    "interests_database.csv": [
+      4622,
+      4792,
+      6563,
+      7004,
+      16507,
+      16583
+    ],
+    "groups_database.csv": [
+      4622,
+      4792,
+      6563,
+      7005,
+      16518
+    ],
+    "briefs/_index.json": [
+      4627,
+      25786,
+      25800,
+      26126
+    ],
+    "taste.json": [
+      4629,
+      4645,
+      10448,
+      16184
+    ],
+    "activity.json": [
+      4630,
+      4645,
+      14634,
+      16186
+    ],
+    "seal/arrakis.json": [
+      4631,
+      16185,
+      18216
+    ],
+    "reading_lists.json": [
+      4793,
+      6163
+    ],
+    "annotations/_index.json": [
+      6333,
+      17292,
+      17340,
+      17618,
+      17857,
+      17940,
+      17977,
+      19487,
+      19499,
+      19500,
+      20113,
+      20142,
+      20171,
+      20236,
+      20237,
+      20245,
+      20252,
+      20369,
+      20372,
+      20378,
+      20628,
+      20629,
+      20630,
+      20637,
+      20640,
+      20642,
+      20644,
+      20649,
+      20650,
+      20805,
+      20893,
+      20914,
+      22496,
+      22505,
+      24336
+    ],
+    "requests/<request-id>.json": [
+      13783,
+      18288
+    ],
+    "requests/<request-id>.stop.json": [
+      13787
+    ],
+    "requests/<request-id>.status.json": [
+      13823,
+      18319
+    ],
+    "annotations/<paper-id>.json": [
+      16907,
+      17257,
+      17263,
+      17266,
+      17792,
+      17820,
+      17856,
+      20738,
+      20750,
+      20766,
+      20772,
+      20799,
+      20892,
+      27238,
+      27239,
+      27241
+    ],
+    "annotations/up-review-folders-v1.json": [
+      17272,
+      20245
+    ],
+    "annotations/upload-state-<upload-id>.json": [
+      17611
+    ],
+    "annotations/uploads/<vault-id>/<upload-id>/<part-id>.bin": [
+      18516
+    ],
+    "annotations/uploads/<vault-id>/<upload-id>/manifest.json": [
+      18519,
+      18536
+    ],
+    "annotations/_vault.json": [
+      20191,
+      20366,
+      20430,
+      20432,
+      20561,
+      20569,
+      20570,
+      20598,
+      20622,
+      24335
+    ],
+    "annotations/chats/<vault-id>/<paper-id>/catalog.json": [
+      24256,
+      24272,
+      24337,
+      24358
+    ],
+    "annotations/chats/<vault-id>/<paper-id>/catalog/<bucket>.json": [
+      24258,
+      24273,
+      24338,
+      24358
+    ],
+    "annotations/chats/<vault-id>/<paper-id>/turns/<turn-id>.json": [
+      24262,
+      24274,
+      24339,
+      24359
+    ],
+    "briefs/<paper-id>.json": [
+      26053
+    ]
+  }
+}
