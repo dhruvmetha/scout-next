@@ -65,6 +65,8 @@ async function drag(locator: Locator, pointerType: 'pen' | 'touch') {
 test.beforeEach(async ({ page }) => {
   await page.goto('spikes/reader/');
   await expect(word(page, 'alpha')).toBeVisible();
+  // Inter can arrive after the first paint under load and move the words a stroke was drawn on.
+  await page.evaluate(async () => { await document.fonts.ready; });
 });
 
 test('a highlight stays on its words after zoom', async ({ page }) => {
