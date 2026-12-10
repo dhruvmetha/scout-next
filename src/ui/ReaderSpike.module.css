@@ -1,0 +1,9 @@
+.viewport {
+  display: flex;
+  flex-direction: column;
+  block-size: var(--overlay-viewport-block);
+}
+
+.viewport > main {
+  flex: auto;
+}

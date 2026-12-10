@@ -61,7 +61,7 @@ function architecture(path) {
           },
           {
             from: local('platform', { fileInternalPath: 'reader/**' }),
-            allow: { to: external('pdfjs-dist/**') },
+            allow: { to: [external('pdfjs-dist/**'), local('data', { fileInternalPath: 'reader-raster.ts' })] },
           },
           {
             from: local('feature'),

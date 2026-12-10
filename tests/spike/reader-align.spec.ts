@@ -5,6 +5,9 @@ const word = (page: Page, text: string) => page.locator('.textLayer').getByText(
 async function zoomTo(page: Page, scale: number) {
   await page.getByRole('button', { name: `${String(scale * 100)}%`, exact: true }).click();
   await expect.poll(async () => (await box(page.locator('.textLayer'))).width).toBe(400 * scale);
+  await expect.poll(() => page.locator('main img').evaluate(
+    (image) => image instanceof HTMLImageElement ? image.naturalWidth / devicePixelRatio : 0,
+  ), { timeout: 15_000 }).toBe(400 * scale);
 }
 
 async function box(locator: Locator) {
@@ -15,16 +18,23 @@ async function box(locator: Locator) {
 
 async function printedWord(page: Page, x: number, y: number, scale: number) {
   return page.getByRole('main', { name: 'PDF' }).evaluate((host, { x, y, scale }) => {
-    // Zoom can replace the canvas between locator resolution and evaluation.
-    const canvas = host.querySelector('canvas');
-    if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Expected the PDF canvas');
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Expected a 2D PDF canvas');
+    const image = host.querySelector('img');
+    if (!image) throw new Error('Expected the PDF image');
+    const bounds = image.getBoundingClientRect();
     const left = x * scale;
     const top = (500 - y - 18) * scale;
     const width = 60 * scale;
     const height = 20 * scale;
-    const { data } = context.getImageData(left, top, width, height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Expected a pixel sampling context');
+    const dx = image.naturalWidth / bounds.width;
+    const dy = image.naturalHeight / bounds.height;
+    context.drawImage(image, left * dx, top * dy, width * dx, height * dy, 0, 0, width, height);
+    const { data } = context.getImageData(0, 0, width, height);
+    canvas.width = canvas.height = 0;
     let minX = width, minY = height, maxX = -1, maxY = -1;
     for (let offset = 0; offset < data.length; offset += 4) {
       if ((data[offset] ?? 255) >= 128 || !data[offset + 3]) continue;
@@ -36,7 +46,6 @@ async function printedWord(page: Page, x: number, y: number, scale: number) {
       maxY = Math.max(maxY, row);
     }
     if (maxX < 0) throw new Error('Expected printed text at the fixture position');
-    const bounds = canvas.getBoundingClientRect();
     return {
       left: bounds.left + left + minX,
       top: bounds.top + top + minY,
@@ -129,4 +138,29 @@ test('a touch drag does not draw', async ({ page }) => {
   await page.getByRole('button', { name: 'Ink' }).click();
   await drag(word(page, 'bravo'), 'touch');
   expect(await page.evaluate(() => window.reader?.strokes)).toHaveLength(0);
+});
+
+test('the spike scrolls within its viewport and draws pages as they approach it', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 400 });
+  await page.route('**/reader-pages.pdf', route => route.fulfill({
+    path: 'tests/screens/reader-pages.pdf', contentType: 'application/pdf',
+  }));
+  await page.goto('spikes/reader/?pdf=reader-pages.pdf');
+  const host = page.getByRole('main', { name: 'PDF' });
+  const seventh = host.locator('[data-page="7"] img');
+  await expect(host.locator('[data-page="5"] img')).toBeAttached({ timeout: 15_000 });
+  expect(await host.evaluate((element) => element.scrollHeight)).toBeGreaterThan(400);
+  expect(await host.evaluate((element) => element.clientHeight)).toBeLessThanOrEqual(400);
+  await expect(seventh).toHaveCount(0);
+  await host.evaluate((element) => {
+    const target = element.querySelector('[data-page="7"]');
+    if (!target) throw new Error('Expected page 7');
+    element.scrollTop = target.getBoundingClientRect().top - element.getBoundingClientRect().top
+      - element.clientHeight - 901;
+  });
+  expect(await page.evaluate(() => window.reader?.getPosition())).toBeGreaterThan(2);
+  await expect(host.locator('[data-page="6"] img')).toBeAttached({ timeout: 15_000 });
+  await expect(seventh).toHaveCount(0);
+  await host.evaluate((element) => { element.scrollTop += 2; });
+  await expect(seventh).toBeAttached({ timeout: 15_000 });
 });

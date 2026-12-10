@@ -57,7 +57,7 @@ export default defineConfig(({ command }) => {
               "style-src 'self'",
               "font-src 'self'",
               ...(filename === reader
-                ? ["connect-src 'self' https://arxiv.org", "worker-src 'self'"]
+                ? ["connect-src 'self' https://arxiv.org", "img-src blob:", "worker-src 'self'"]
                 : ["connect-src 'self' https://api.github.com",
                     "img-src 'self' blob: https://arxiv.org https://export.arxiv.org",
                     "media-src 'self' https://sites.google.com https://*.github.io",

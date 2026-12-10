@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import '../../src/tokens/build/tokens.css';
 import '../../src/ui/global.css';
+import styles from '../../src/ui/ReaderSpike.module.css';
 import { ReaderController } from '../../src/platform/reader/controller';
 import fixture from '../../tests/spike/fixture.pdf?url&no-inline';
 
@@ -33,7 +34,7 @@ function Reader() {
     };
   }, []);
 
-  return <>
+  return <div className={styles.viewport}>
     <div role="group" aria-label="Reader controls">
       <button type="button" disabled={!reader} onPointerDown={(event) => { event.preventDefault(); }}
         onClick={() => { reader?.highlightSelection(); }}>Highlight</button>
@@ -49,7 +50,7 @@ function Reader() {
     </div>
     {error && <p role="alert">{error}</p>}
     <main ref={host} aria-label="PDF" />
-  </>;
+  </div>;
 }
 
 const root = document.getElementById('root');
