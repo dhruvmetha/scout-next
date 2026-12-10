@@ -12,7 +12,11 @@ export default defineConfig({
     { name: 'webkit', use: { browserName: 'webkit' } },
   ],
   webServer: {
-    command: 'npm run build && vite preview --host 127.0.0.1 --port 4173 --strictPort',
+    command: [
+      'SCOUT_BUILD_IDENTITY=preview npm run build -- --outDir .tmp/w45-preview',
+      'SCOUT_BUILD_IDENTITY=production npm run build -- --outDir .tmp/w45-production',
+      'SCOUT_BUILD_IDENTITY=preview vite preview --outDir .tmp/w45-preview --host 127.0.0.1 --port 4173 --strictPort',
+    ].join(' && '),
     url: baseURL,
   },
 });

@@ -1,10 +1,15 @@
-import { build } from 'vite';
-import { expect, test } from 'vitest';
+import { resolve } from 'node:path';
+import { build, type Rolldown } from 'vite';
+import { beforeAll, expect, test } from 'vitest';
 
-test('Both built pages enforce their content security policy', { timeout: 30_000 }, async () => {
+let files: (Rolldown.OutputAsset | Rolldown.OutputChunk)[];
+beforeAll(async () => {
   const result = await build({ logLevel: 'silent', build: { write: false } });
   const outputs = Array.isArray(result) ? result : [result];
-  const files = outputs.flatMap((output) => 'output' in output ? output.output : []);
+  files = outputs.flatMap((output) => 'output' in output ? output.output : []);
+}, 30_000);
+
+test('Both built pages enforce their content security policy', () => {
   for (const [path, network] of [
     ['index.html', [
       "connect-src 'self' https://api.github.com",
@@ -26,4 +31,14 @@ test('Both built pages enforce their content security policy', { timeout: 30_000
     expect(html.source).not.toMatch(/(?:src|href)="(?:https?:)?\/\//i);
   }
   expect(files.some(({ fileName }) => fileName.startsWith('assets/inter-') && fileName.endsWith('.woff2'))).toBe(true);
+  const html = files.find((file) => file.type === 'asset' && file.fileName === 'index.html');
+  const fallback = files.find((file) => file.type === 'asset' && file.fileName === '404.html');
+  if (fallback?.type !== 'asset' || html?.type !== 'asset') throw new Error('Missing app HTML or fallback');
+  expect(fallback.source).toEqual(html.source);
+});
+
+test('shipped inputs are app and reader spike only', () => {
+  const entries = files.flatMap(file => file.type === 'chunk' && file.isEntry ? [file.facadeModuleId] : []);
+  expect(entries.sort()).toEqual([resolve('index.html'), resolve('spikes/reader/index.html')]);
+  expect(files.some(file => file.fileName === '.vite/manifest.json')).toBe(false);
 });

@@ -38,8 +38,13 @@ export default defineConfig(({ command }) => {
     plugins: [{
       name: 'scout-html',
       apply: 'build',
-      generateBundle() {
-        this.emitFile({ type: 'asset', fileName: manifestFile, source: JSON.stringify(manifest) });
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          this.emitFile({ type: 'asset', fileName: manifestFile, source: JSON.stringify(manifest) });
+          const html = bundle['index.html'];
+          if (html?.type === 'asset') this.emitFile({ type: 'asset', fileName: '404.html', source: html.source });
+        },
       },
       transformIndexHtml(_html, { filename }) {
         return [{
