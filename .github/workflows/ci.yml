@@ -18,4 +18,19 @@ jobs:
       - run: npm ci
       - run: >-
           npm run tokens && npm run typecheck && npm run lint &&
-          npm run lint:css && npm test && npm run build
+          npm run lint:css && npm test
+      - run: npx playwright install-deps chromium webkit
+      - name: Test both build identities against Classic r49
+        shell: bash
+        run: |
+          baseline=docs/parity/classic-baseline.json
+          pages_commit=$(jq -er '.pages_commit | select(test("^[0-9a-f]{40}$"))' "$baseline")
+          export CLASSIC_ROOT="$PWD/.tmp/classic"
+          export CLASSIC_PAPA="$PWD/.tmp/papaparse.min.js"
+          mkdir -p "$CLASSIC_ROOT"
+          curl -fsSL "https://codeload.github.com/dhruvmetha/scholar-dashboard/tar.gz/$pages_commit" |
+            tar -xz --strip-components=1 -C "$CLASSIC_ROOT"
+          printf '%s  %s\n' "$(jq -er .index_sha256 "$baseline")" "$CLASSIC_ROOT/index.html" | sha256sum -c -
+          curl -fsSL https://registry.npmjs.org/papaparse/-/papaparse-5.4.1.tgz |
+            tar -xzO package/papaparse.min.js > "$CLASSIC_PAPA"
+          npm run test:e2e -- --reporter=list

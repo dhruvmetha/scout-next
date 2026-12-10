@@ -131,7 +131,7 @@ tests/mycopy/route-fixtures.cjs,"Offline, Settings, your copies",other,todo
 tests/mycopy/run.cjs,"Offline, Settings, your copies",other,todo
 tests/mycopy/setup.cjs,"Offline, Settings, your copies",chrome,todo
 tests/mycopy/ui-fixture.cjs,"Offline, Settings, your copies",chrome,todo
-tests/notesrace/run.cjs,Vault and notes,chrome,todo
+tests/notesrace/run.cjs,Vault and notes,chrome,reused
 tests/offline/bom_roundtrip.cjs,"Offline, Settings, your copies",chrome,todo
 tests/offline/chat_offline.cjs,Chat,chrome,todo
 tests/offline/cold_start.cjs,"Offline, Settings, your copies",chrome,todo
