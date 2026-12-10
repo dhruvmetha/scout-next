@@ -23,7 +23,10 @@ export async function readDailyAt(reader: Reader, catalog: Catalog) {
   const { signal, cache } = reader;
   signal.throwIfAborted();
   try {
-    const [manifest, owner] = await Promise.all([reader.readAt(head, currentPath), reader.readAt(head, ledgerPath, cache)]);
+    const [manifest, owner] = await Promise.all([
+      reader.readAt(head, currentPath),
+      reader.readAt(head, ledgerPath, cache ? { cache } : undefined),
+    ]);
     signal.throwIfAborted();
     const remote = readDailyLedger(owner ? owner.text ?? '' : null);
     let current = manifest ? await readDailyCurrent(manifest.text ?? '') : null;

@@ -126,9 +126,9 @@ export function openInspection(
       verifiedHead = head;
       return head;
     },
-    async readAt(head, path, cache) {
+    async readAt(head, path, options) {
       const validatesCandidate = path === 'papers_database.csv' && head === verifiedHead;
-      const file = await reader.readAt(head, path, cache).catch(refuse);
+      const file = await reader.readAt(head, path, options).catch(refuse);
       handle.signal.throwIfAborted();
       if (candidate && validatesCandidate && file) {
         localStorage.setItem(key, credential);

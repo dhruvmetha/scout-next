@@ -86,15 +86,7 @@ const jsonLocal: Readonly<Record<string, Check>> = {
   }),
   scholar_requests_v1: fields({
     v: (value) => value === 1,
-    items: arrayOf((value) => record(value) && string(value.id) && stamp(value.at)
-      && (value.kind === 'add' ? string(value.input) : value.kind === 'brief' && string(value.paper))
-      && ['star', 'fromSimilar', 'sent', 'stop', 'stopSent'].every((key) => boolean(value[key]))
-      && nullable(stamp)(value.stopAt) && nullable(count)(value.ended)
-      && nullable(fields({
-        job: string, input: string, list: string, listId: nullable(string), ids: optional(strings),
-        waiting: optional(boolean), settling: optional(boolean),
-      }))(value.destination)
-      && nullable(fields({ state: oneOf('done', 'stopped', 'failed'), reason: string, at: optional(stamp), added: strings, existing: strings }))(value.status)),
+    target: optional(target), items: Array.isArray,
   }),
   scholar_list_meta_v1: mapOf(fields({
     created: optional(string), at: optional(stamp), deleted: optional(boolean), interest: optional(nullable(string)),

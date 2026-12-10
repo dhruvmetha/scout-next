@@ -3,7 +3,12 @@ import { isRecord } from './json';
 import type { captureLibraryCache } from './library-cache';
 
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
+export type GitHubFile = { bytes: Uint8Array<ArrayBuffer>; sha: string; text?: string };
 export type FileCache = Pick<NonNullable<Awaited<ReturnType<typeof captureLibraryCache>>>, 'getFile' | 'putFile'>;
+
+export function isFixtureTarget(repo: string, branch: string) {
+  return branch === 'main' && (repo === 'example-owner/fixture-library' || repo === 'synthetic/private-papers');
+}
 
 export class GitHubReadError extends Error {
   constructor(
@@ -12,6 +17,12 @@ export class GitHubReadError extends Error {
     message = `GitHub read failed (${String(status)})`,
   ) {
     super(message);
+  }
+}
+
+export class GitHubCreateConflict extends Error {
+  constructor() {
+    super('A different file already exists at this path');
   }
 }
 
@@ -166,9 +177,16 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     return commit.sha;
   }
 
-  async function readAt(head: string, path: string, cache?: FileCache) {
-    const cap = fileCap(path);
-    if (cap === undefined || !shaPattern.test(head)) throw new Error('Invalid GitHub file path or commit');
+  async function readAt(head: string, path: string, options?: {
+    cache?: FileCache; maxBytes?: number; expectedSize?: number; raw?: boolean;
+  }): Promise<GitHubFile | null> {
+    const { cache, maxBytes, expectedSize, raw } = options ?? {};
+    const limit = fileCap(path) ?? (token === undefined && isFixtureTarget(repo, branch) ? maxBytes : undefined);
+    if (limit === undefined || path.includes('..') || !shaPattern.test(head)) {
+      throw new Error('Invalid GitHub file path or commit');
+    }
+    const cap = Math.min(limit, maxBytes ?? limit);
+    if (!(cap >= 0)) throw new Error('Invalid GitHub file size limit');
     const response = await request(`${base}/contents/${path}?ref=${head}`);
     if (response.status === 404) {
       void response.body?.cancel().catch(() => undefined);
@@ -190,8 +208,9 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
       !Number.isSafeInteger(info.size) || info.size < 0) {
       throw new Error('Invalid GitHub Contents metadata');
     }
-    if (info.size > cap) throw new GitHubReadError(200, 'invalid', 'GitHub Contents metadata exceeds its size limit');
     const { sha, size } = info;
+    if (expectedSize !== undefined && size !== expectedSize) throw new GitHubCreateConflict();
+    if (size > cap) throw new GitHubReadError(200, 'invalid', 'GitHub Contents metadata exceeds its size limit');
     const cached = cache ? await cache.getFile(path, { sha, size }).catch(() => null) : null;
     signal.throwIfAborted();
     let bytes = cached;
@@ -203,7 +222,7 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
       signal.throwIfAborted();
       if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
     }
-    const file = path.endsWith('.bin') || path === 'taste.json' || path === 'activity.json' || path.startsWith('media/')
+    const file = raw || path.endsWith('.bin') || path === 'taste.json' || path === 'activity.json' || path.startsWith('media/')
       ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
     if (!cached && cache) void cache.putFile(path, sha, bytes).catch(() => undefined);
     return file;

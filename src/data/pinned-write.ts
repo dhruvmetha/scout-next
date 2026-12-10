@@ -1,7 +1,9 @@
-import { githubReader, type GitHubRequest } from './github';
+import { acknowledgeCreate } from './formats/request-files';
+import { GitHubCreateConflict, githubReader, isFixtureTarget, type GitHubRequest } from './github';
 import { isRecord } from './json';
 
 type FileChange = { readonly path: string; readonly content: string };
+type Create = FileChange & { readonly readOptions?: Parameters<ReturnType<typeof githubReader>['readAt']>[2] };
 type PinnedRead = (path: string) => ReturnType<ReturnType<typeof githubReader>['readAt']>;
 
 export type PinnedOperation<Baseline, Local> = {
@@ -17,7 +19,7 @@ export type PinnedOperation<Baseline, Local> = {
   merge(read: PinnedRead, baseline: Baseline, local: Local): Promise<readonly FileChange[]>;
   confirms(read: PinnedRead, files: readonly FileChange[]): Promise<boolean>;
 } | {
-  readonly createOnly: FileChange;
+  readonly createOnly: Create;
 });
 
 function sha(value: unknown) {
@@ -25,13 +27,11 @@ function sha(value: unknown) {
   return value;
 }
 
-async function matchesCreate(read: PinnedRead, file: FileChange) {
-  const existing = await read(file.path);
-  if (!existing) return false;
+async function matchesCreate(reader: ReturnType<typeof githubReader>, head: string, file: Create) {
   const original = new TextEncoder().encode(file.content);
-  if (existing.bytes.length !== original.length || !existing.bytes.every((byte, i) => byte === original[i])) {
-    throw new Error('A different file already exists at this path');
-  }
+  const existing = await reader.readAt(head, file.path, file.readOptions);
+  if (!existing) return false;
+  if (!acknowledgeCreate(original, existing.bytes)) throw new GitHubCreateConflict();
   return true;
 }
 
@@ -40,7 +40,7 @@ export async function writePinned<Baseline, Local>(
   fixtureGit: GitHubRequest,
 ): Promise<void> {
   const { target: { repo, branch }, signal, message, maxAttempts } = operation;
-  if (branch !== 'main' || (repo !== 'example-owner/fixture-library' && repo !== 'synthetic/private-papers')) {
+  if (!isFixtureTarget(repo, branch)) {
     throw new Error('Writing requires a fixture target');
   }
 
@@ -87,7 +87,7 @@ export async function writePinned<Baseline, Local>(
     const files = 'createOnly' in operation
       ? [operation.createOnly]
       : await operation.merge(pinned, operation.baseline, operation.local);
-    if ('createOnly' in operation && await matchesCreate(pinned, operation.createOnly)) {
+    if ('createOnly' in operation && await matchesCreate(reader, head, operation.createOnly)) {
       return acknowledge(files);
     }
 
@@ -128,7 +128,7 @@ export async function writePinned<Baseline, Local>(
       remaining.push(...(await commitAt(commit)).parents);
     }
     if ('createOnly' in operation
-      ? await matchesCreate(read(current), operation.createOnly)
+      ? await matchesCreate(reader, current, operation.createOnly)
       : await operation.confirms(read(current), files)) return acknowledge(files);
   }
   throw new Error('Git write could not be confirmed within its retry limit');

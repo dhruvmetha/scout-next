@@ -178,18 +178,22 @@ function deleteDatabase(name: keyof typeof stores): Promise<void> {
 
 export async function lockStorage(session: AbortController): Promise<void> {
   session.abort();
-  const db = await openDatabase('scholar_notes');
   try {
-    await databaseTransaction(db, ['keys'], 'readwrite', (transaction) => transaction.objectStore('keys').delete('k'));
+    removeStorage('local', 'scholar_requests_v1');
   } finally {
-    db.close();
+    const db = await openDatabase('scholar_notes');
+    try {
+      await databaseTransaction(db, ['keys'], 'readwrite', (transaction) => transaction.objectStore('keys').delete('k'));
+    } finally {
+      db.close();
+    }
   }
 }
 
 export async function signOutStorage(session: AbortController): Promise<void> {
   session.abort();
   for (const name of ['gh_pat', 'gh_pat_ok', 'scholar_pat_verified_v1', 'scholar_token_meta_v1',
-    'scholar_token_link_v1', 'claude_bridge_local_token', 'scholar_requests_v1']) {
+    'scholar_token_link_v1', 'claude_bridge_local_token']) {
     removeStorage('local', name);
   }
 
