@@ -1,9 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fixtureGit } from '../../src/data/fixture-git';
+import { readPaperNotes } from '../../src/data/formats/notes';
 import { githubReader, type GitHubRequest } from '../../src/data/github';
 import { isRecord } from '../../src/data/json';
+import { openFixtureLibrary } from '../../src/data/library';
 import { flushNotes } from '../../src/data/notes-sync';
 import { writePinned } from '../../src/data/pinned-write';
+import { openReaderNotes } from '../../src/data/reader-notes';
 import { createVault, decryptJson, encryptJson, unlockVault } from '../../src/data/vault';
 
 const stores = {
@@ -86,8 +89,8 @@ async function history(files: Record<string, object> = {}, metadata: object | nu
   const parents: unknown[] = [];
   let patches = 0;
 
-  async function run(hook?: (route: string, response: Response, method?: string) => Response | undefined | Promise<void>) {
-    const request: GitHubRequest = async (url, init) => {
+  function transport(hook?: (route: string, response: Response, method?: string) => Response | undefined | Promise<void>): GitHubRequest {
+    return async (url, init) => {
       const path = new URL(url);
       const route = path.pathname.slice(('/repos/' + target.repo).length);
       if (route.startsWith('/contents/')) reads.push([route.slice(10), path.searchParams.get('ref')]);
@@ -99,8 +102,12 @@ async function history(files: Record<string, object> = {}, metadata: object | nu
       const response = await git(url, init);
       return await hook?.(route, response, init?.method) ?? response;
     };
-    return flushNotes({ key, meta, generation, signal: library.signal, target, request });
   }
+
+  const run = (hook?: Parameters<typeof transport>[0]) =>
+    flushNotes({ key, meta, generation, signal: library.signal, target, request: transport(hook) });
+  const open = (id: string, wrap?: (send: GitHubRequest) => GitHubRequest) =>
+    openReaderNotes(openFixtureLibrary(wrap ? wrap(git) : git), { key, meta, generation }, id);
 
   async function compete(name: string, content: string) {
     await writePinned({
@@ -118,7 +125,7 @@ async function history(files: Record<string, object> = {}, metadata: object | nu
     return decryptJson(key, JSON.parse(file.text));
   }
 
-  return { initial, generation, reader, reads, parents, run, compete, read, patches: () => patches };
+  return { initial, generation, reader, reads, parents, run, open, compete, read, patches: () => patches };
 }
 
 async function dirty(name: string, value: object, store = stores.scholar_notes) {
@@ -264,4 +271,178 @@ test.each(['permission', 'lock'])('stops publication or acknowledgement after %s
   })).rejects.toThrow();
   expect(patches()).toBe(kind === 'lock' ? 1 : 0);
   expect(stores.scholar_notes.get(paper)).toMatchObject({ dirty: true });
+});
+
+test.each([{ text: 'stale replacement' }, null])('rejects a stale note change (%j)', async fields => {
+  const before = notes('a');
+  const { open, compete, read } = await history({ [paper]: before });
+  const reader = open(before.id);
+  const [baseline] = (await reader.read()).entries;
+  if (!baseline) throw new Error('Missing fixture note');
+  const newer = { ...baseline, text: 'newer text', updated: '2001-02-04T00:00:00.000Z' };
+  await compete(paper, JSON.stringify(await encryptJson(key, { ...before, entries: [newer] })));
+  expect((await reader.edit({ collection: 'entries', itemId: baseline.id, baseline, fields })).local).toBe('unchanged');
+  expect(await read(paper)).toMatchObject({ entries: [newer], deleted: {} });
+});
+
+test('a stale untouched field does not overwrite the latest value', async () => {
+  const before = notes('a');
+  const { open, compete, read } = await history({ [paper]: before });
+  const reader = open(before.id);
+  const [baseline] = (await reader.read()).entries;
+  if (!baseline) throw new Error('Missing fixture note');
+  await compete(paper, JSON.stringify(await encryptJson(key, {
+    ...before, entries: [{ ...baseline, text: 'newer text', updated: '2001-02-04T00:00:00.000Z' }],
+  })));
+  const saved = await reader.edit({ collection: 'entries', itemId: baseline.id, baseline,
+    fields: { text: baseline.text, label: 'new label' } });
+  expect(await saved.sync).toBe('synced');
+  expect(await read(paper)).toMatchObject({ entries: [{ text: 'newer text', label: 'new label' }] });
+});
+
+test('staging a late edit to a removed upload leaves no live local note or count', async () => {
+  vi.useFakeTimers();
+  const name = upload + '.json';
+  const { open, generation } = await history({ [index]: { ...counts({}), uploads: { [upload]: { deleted: true } } } });
+  const reader = open(upload, send => (url, init) =>
+    init?.method === 'PATCH' ? Promise.resolve(new Response(null, { status: 409 })) : send(url, init));
+  const result = await reader.edit({ collection: 'entries', itemId: 'late', baseline: null, fields: { text: 'Late' } });
+  expect(await result.sync).toBe('pending');
+  const row = stores.scholar_notes.get(name);
+  const staged = readPaperNotes(name, await decryptJson(key, isRecord(row) ? row.env : undefined));
+  expect(staged.entries).toEqual([]);
+  expect(staged.deleted.late).toBeTypeOf('string');
+  const indexRow = stores.scholar_notes.get(index);
+  expect(await decryptJson(key, isRecord(indexRow) ? indexRow.env : undefined)).toMatchObject({ papers: { [upload]: { g: 0 } } });
+  generation.abort();
+});
+
+test('a removal sidecar arriving at the pinned head tombstones pending upload notes', async () => {
+  const name = upload + '.json';
+  const { compete, read, run } = await history();
+  await dirty(name, { ...notes('pending'), id: upload });
+  let moved = false;
+  await run(async (route) => {
+    if (route !== '/contents/' + folder + name || moved) return;
+    moved = true;
+    await compete(state, JSON.stringify(await encryptJson(key, { v: 1, id: state.slice(0, -5), upload, removed: at })));
+  });
+  const published = readPaperNotes(name, await read(name));
+  expect(published.entries).toEqual([]);
+  expect(published.deleted.pending).toBeTypeOf('string');
+  expect(await read(index)).toMatchObject({ papers: { [upload]: { h: 0, c: 0, g: 0, d: 0 } } });
+});
+
+test('color Undo preserves an earlier remote label and replays another pending rename', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime('2001-02-05T00:00:00.000Z');
+  const initial = { ...counts({}), colors: { red: 'Red', blue: 'Blue', green: 'Green' }, colorsUpdated: at };
+  const { open, compete, read, generation } = await history({ [index]: initial });
+  let offline = true;
+  const reader = open('synthetic-001', send => (url, init) =>
+    offline && init?.method === 'PATCH' ? Promise.resolve(new Response(null, { status: 409 })) : send(url, init));
+  const red = await reader.updateIndex({ colors: { red: 'Local red' } });
+  expect(await red.sync).toBe('pending');
+  const green = await reader.updateIndex({ colors: { green: 'Local green' } });
+  expect(await green.sync).toBe('pending');
+  await compete(index, JSON.stringify(await encryptJson(key, {
+    ...initial, colors: { ...initial.colors, blue: 'Remote blue' }, colorsUpdated: '2001-02-04T00:00:00.000Z',
+  })));
+  offline = false;
+  expect(await (await reader.undo(red.operationId)).sync).toBe('synced');
+  expect(await read(index)).toMatchObject({ colors: { red: 'Red', blue: 'Remote blue', green: 'Local green' } });
+  generation.abort();
+});
+
+test('deleting the last citation tombstones its anchor and Undo clears both tombstones', async () => {
+  const before = notes('a', 'b');
+  const [first, second] = before.entries;
+  const anchor = { id: 'ref', kind: 'ref', quote: 'Fixture', page: 1, rects: [[0, 0, 0.1, 0.1]] };
+  const shared = { ...anchor, id: 'shared' };
+  const { open, read } = await history({ [paper]: {
+    ...before, entries: [{ ...first, text: '[[cite:ref p.1 "Fixture"]] [[cite:shared p.1 "Fixture"]]' },
+      { ...second, text: '[[cite:shared p.1 "Fixture"]]' }], annos: [anchor, shared],
+  } });
+  const reader = open(before.id);
+  const [baseline] = (await reader.read()).entries;
+  if (!baseline) throw new Error('Missing fixture note');
+  const result = await reader.edit({ collection: 'entries', itemId: baseline.id, baseline, fields: null });
+  await result.sync;
+  const deleted = readPaperNotes(paper, await read(paper));
+  expect(deleted.annos).toEqual([shared]);
+  expect(Object.keys(deleted.deleted).sort()).toEqual(['a', 'ref']);
+  await (await reader.undo(result.operationId)).sync;
+  const after = await read(paper);
+  expect(after).toMatchObject({ entries: [{ id: 'a' }, { id: 'b' }], annos: [shared, anchor], deleted: {} });
+  expect(isRecord(after) && after.deleted).toEqual({});
+});
+
+test('a malformed remote revision falls back to the validated clean local copy', async () => {
+  vi.useFakeTimers();
+  const before = notes('a');
+  const { open, compete, generation } = await history({ [paper]: before });
+  const reader = open(before.id);
+  const cached = await reader.read();
+  await compete(paper, '{"iv":"invalid"}');
+  expect(await reader.read()).toEqual(cached);
+  const [baseline] = cached.entries;
+  if (!baseline) throw new Error('Missing fixture note');
+  const saved = await reader.edit({ collection: 'entries', itemId: baseline.id, baseline, fields: { text: 'Pending' } });
+  expect(saved.local).toBe('saved');
+  expect(await saved.sync).toBe('pending');
+  generation.abort();
+});
+
+test('serves a clean cached note while its remote revalidation is in flight', async () => {
+  const before = notes('a');
+  const { open, generation } = await history({ [paper]: before });
+  let delay = false;
+  const requested = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const reader = open(before.id, send => async (url, init) => {
+    if (delay && url.includes('/contents/' + folder + paper)) {
+      requested.resolve(undefined);
+      await release.promise;
+    }
+    return send(url, init);
+  });
+  const cached = await reader.read();
+  delay = true;
+  const reading = reader.read();
+  await requested.promise;
+  try {
+    expect(await Promise.race([reading, Promise.resolve(null)])).toEqual(cached);
+  } finally {
+    release.resolve(undefined);
+    generation.abort();
+  }
+});
+
+test('uses the read clock once for each unstamped legacy ciphertext', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime('2001-02-03T00:00:00.000Z');
+  const { open } = await history({ [paper]: { ...notes(), notes: 'Legacy' } });
+  vi.setSystemTime('2001-02-04T00:00:00.000Z');
+  const reader = open('synthetic-001');
+  const first = await reader.read();
+  expect(first.entries[0]?.created).toBe('2001-02-04T00:00:00.000Z');
+  vi.setSystemTime('2001-02-05T00:00:00.000Z');
+  expect(await reader.read()).toEqual(first);
+});
+
+test('retrying an already staged add reports pending until its push succeeds', async () => {
+  vi.useFakeTimers();
+  const { open, generation } = await history();
+  let offline = true;
+  const reader = open('synthetic-001', send => (url, init) =>
+    offline && init?.method === 'PATCH' ? Promise.resolve(new Response(null, { status: 409 })) : send(url, init));
+  const add = { collection: 'entries', itemId: 'a', baseline: null, fields: { text: 'New note' } } as const;
+  expect(await (await reader.edit(add)).sync).toBe('pending');
+  const retry = await reader.edit(add);
+  expect(retry.local).toBe('unchanged');
+  expect(await retry.sync).toBe('pending');
+  offline = false;
+  expect(await (await reader.edit(add)).sync).toBe('synced');
+  expect((await reader.read()).entries.map(item => item.id)).toEqual(['a']);
+  generation.abort();
 });

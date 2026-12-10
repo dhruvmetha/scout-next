@@ -168,12 +168,21 @@ export function encodePaperNotes(notes: PaperNotes): PaperNotes {
 export function mergePaperNotes(first: PaperNotes, second: PaperNotes, uploadRemoved = false): PaperNotes {
   if (first.id !== second.id) throw new Error('Cannot merge different papers');
   const deleted = { ...first.deleted, ...second.deleted };
+  const removedAt = uploadRemoved ? new Date().toISOString() : null;
 
   function union<T extends Item>(left: T[], right: T[]): T[] {
     const items = new Map<string, T>();
     for (const item of [...left, ...right]) {
       const current = items.get(item.id);
       if (!current || (item.updated ?? '') > (current.updated ?? '')) items.set(item.id, item);
+    }
+    if (removedAt) {
+      for (const item of items.values()) {
+        const updated = item.updated ?? '';
+        const stamp = updated > removedAt ? updated : removedAt;
+        if ((deleted[item.id] ?? '') < stamp) deleted[item.id] = stamp;
+      }
+      return [];
     }
     return [...items.values()].filter(item => {
       const stamp = deleted[item.id];

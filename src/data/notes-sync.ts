@@ -1,7 +1,9 @@
 import { databaseTransaction, openDatabase } from '../platform/database';
 import { withStorageLock } from '../platform/storage';
-import { encodePaperNotes, indexCounts, mergeNotesIndex, mergePaperNotes, readNotesIndex, readPaperNotes, type NotesIndex } from './formats/notes';
+import { canonicalJson } from './canonical-json';
+import { encodePaperNotes, indexCounts, mergeNotesIndex, mergePaperNotes, readNotesIndex, readPaperNotes, type NotesIndex, type PaperNotes } from './formats/notes';
 import { mergeUploadState, validateUploadState } from './formats/upload-state';
+import { hex } from './git-blob';
 import { type GitHubRequest } from './github';
 import { isRecord, parseStrictJson } from './json';
 import { writePinned, type PinnedOperation } from './pinned-write';
@@ -15,20 +17,115 @@ export type NotesVault = {
 
 type NotesSession = NotesVault & Pick<PinnedOperation<null, null>, 'target' | 'signal'> & { request: GitHubRequest };
 type EncryptedRevision = { iv: string; ct: string; updated: string };
-type LocalFile = { env: EncryptedRevision; base: string | null; dirty: boolean };
+type LocalFile = { env: EncryptedRevision; base: string | null; dirty: boolean; sha?: string | null; undo?: unknown };
+type NoteRevision = { at: string; content: string };
+type NoteUndoGuards = Record<string, {
+  owner: NoteRevision; inverse: string; restore?: true; refFor?: string; colorEdit?: true;
+}>;
+
+export const notesFileLimit = 4 * 1024 * 1024;
+
+export async function noteRevision(paper: PaperNotes, id: string): Promise<NoteRevision> {
+  const item = [...paper.entries, ...paper.annos, ...paper.ink].find(item => item.id === id);
+  const stamp = Object.hasOwn(paper.deleted, id) ? paper.deleted[id] ?? '' : '';
+  const deleted = stamp !== '' && stamp >= (item?.updated ?? '');
+  const revision = deleted ? stamp : item;
+  const content = revision === undefined ? '' : hex(new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalJson(revision))),
+  ));
+  return { at: deleted ? stamp : item?.updated ?? '', content };
+}
+
+export async function readNoteUndoGuards(key: CryptoKey, encrypted: unknown): Promise<NoteUndoGuards> {
+  if (encrypted === undefined) return {};
+  const value = await decryptJson(key, encrypted);
+  if (!isRecord(value)) throw new Error('Invalid pending note Undo');
+  const guards: NoteUndoGuards = {};
+  for (const [id, guard] of Object.entries(value)) {
+    if (!/^[\w-]+$/.test(id) || Object.hasOwn(Object.prototype, id) || !isRecord(guard) ||
+      !isRecord(guard.owner) || typeof guard.owner.at !== 'string' || typeof guard.owner.content !== 'string' ||
+      typeof guard.inverse !== 'string' || (guard.restore !== undefined && guard.restore !== true) ||
+      (guard.refFor !== undefined && typeof guard.refFor !== 'string') ||
+      (guard.colorEdit !== undefined && guard.colorEdit !== true)) {
+      throw new Error('Invalid pending note Undo');
+    }
+    guards[id] = {
+      owner: { at: guard.owner.at, content: guard.owner.content }, inverse: guard.inverse,
+      ...(guard.restore && { restore: true }), ...(guard.refFor !== undefined && { refFor: guard.refFor }),
+      ...(guard.colorEdit && { colorEdit: true }),
+    };
+  }
+  return guards;
+}
+
+export async function mergePendingNoteUndo(remote: PaperNotes, mine: PaperNotes, guards: NoteUndoGuards) {
+  const superseded = new Set<string>();
+  for (const [id, { owner, inverse }] of Object.entries(guards)) {
+    const [other, local] = await Promise.all([noteRevision(remote, id), noteRevision(mine, id)]);
+    if (local.at === inverse &&
+      (other.at > owner.at || other.at === owner.at && other.content !== owner.content)) superseded.add(id);
+  }
+  for (const [id, { refFor }] of Object.entries(guards)) {
+    if (refFor && superseded.has(refFor)) superseded.add(id);
+  }
+  const remoteDeleted = { ...remote.deleted };
+  const deleted = { ...mine.deleted };
+  for (const id of superseded) Reflect.deleteProperty(deleted, id);
+  for (const [id, { owner, restore }] of Object.entries(guards)) {
+    if (restore && !superseded.has(id) && (remoteDeleted[id] ?? '') <= owner.at) {
+      Reflect.deleteProperty(remoteDeleted, id);
+    }
+  }
+  return mergePaperNotes({ ...remote, deleted: remoteDeleted }, {
+    ...mine, deleted,
+    entries: mine.entries.filter(item => !superseded.has(item.id)),
+    annos: mine.annos.filter(item => !superseded.has(item.id)),
+    ink: mine.ink.filter(item => !superseded.has(item.id)),
+  });
+}
 
 const folder = 'annotations/';
 const index = '_index.json';
 const vault = '_vault.json';
 const retryTimers = new WeakMap<AbortController, ReturnType<typeof setTimeout>>();
+const legacyStamps = new WeakMap<AbortController, Map<string, string>>();
+
+export function readStoredPaperNotes(name: string, value: unknown, iv: unknown, generation: AbortController) {
+  if (!isRecord(value) || typeof value.notes !== 'string' || !value.notes.trim() || typeof iv !== 'string' ||
+    (value.notesUpdated !== undefined && value.notesUpdated !== '') ||
+    (Array.isArray(value.entries) && value.entries.length)) return readPaperNotes(name, value);
+  let stamps = legacyStamps.get(generation);
+  if (!stamps) {
+    stamps = new Map();
+    legacyStamps.set(generation, stamps);
+  }
+  const revision = name + ':' + iv;
+  const notesUpdated = stamps.get(revision) ?? new Date().toISOString();
+  const paper = readPaperNotes(name, { ...value, notesUpdated });
+  stamps.set(revision, notesUpdated);
+  return paper;
+}
+
+export function uploadStateFile(paperId: string) {
+  return /^up-[0-9a-f]{12}$/.test(paperId) ? 'upload-state-' + paperId + '.json' : null;
+}
+
+export async function localUploadRemoved(db: IDBDatabase, name: string, key: CryptoKey, signal: AbortSignal) {
+  const row = await databaseTransaction(db, ['files'], 'readonly', tx => tx.objectStore('files').get(name), signal);
+  return row !== undefined && !!validateUploadState(name, await decryptJson(key, readLocalNotesFile(row).env)).removed;
+}
 
 export function readLocalNotesFile(value: unknown): LocalFile {
   if (!isRecord(value) || !isRecord(value.env) || typeof value.env.iv !== 'string' ||
     typeof value.env.ct !== 'string' || typeof value.env.updated !== 'string' ||
-    (value.base !== null && typeof value.base !== 'string') || typeof value.dirty !== 'boolean') {
+    (value.base !== null && typeof value.base !== 'string') || typeof value.dirty !== 'boolean' ||
+    (value.sha !== undefined && value.sha !== null && typeof value.sha !== 'string')) {
     throw new Error('Invalid local notes record');
   }
-  return { env: { ...value.env, iv: value.env.iv, ct: value.env.ct, updated: value.env.updated }, base: value.base, dirty: value.dirty };
+  return { env: { ...value.env, iv: value.env.iv, ct: value.env.ct, updated: value.env.updated }, base: value.base,
+    dirty: value.dirty, ...(value.sha === undefined ? {} : { sha: value.sha }),
+    ...(value.undo === undefined ? {} : { undo: value.undo }),
+  };
 }
 
 async function snapshot(db: IDBDatabase, signal: AbortSignal) {
@@ -102,13 +199,13 @@ export async function flushNotes(session: NotesSession): Promise<NotesIndex | un
               if (file === null) return null;
               const env = parseStrictJson(file.text ?? '');
               if (!isRecord(env)) throw new Error('Invalid encrypted notes file');
-              return { updated: env.updated, value: await decryptJson(key, env) };
+              return { updated: env.updated, iv: env.iv, value: await decryptJson(key, env) };
             }
 
             const files: { path: string; content: string }[] = [];
             async function send(name: string, value: unknown) {
               const content = JSON.stringify(await encryptJson(key, value));
-              if (content.length > 4 * 1024 * 1024) throw new Error('Encrypted notes file exceeds its size limit');
+              if (content.length > notesFileLimit) throw new Error('Encrypted notes file exceeds its size limit');
               files.push({ path: folder + name, content });
             }
 
@@ -128,17 +225,47 @@ export async function flushNotes(session: NotesSession): Promise<NotesIndex | un
               const remote = theirs && readNotesIndex(theirs.value);
               const mine = dirtyIndex?.dirty ? readNotesIndex(await decryptJson(key, dirtyIndex.env)) : null;
               notesIndex = remote && mine && theirs.updated !== dirtyIndex?.base
-                ? mergeNotesIndex(remote, mine) : mine ?? remote ?? { v: 1, papers: {}, colors: {} };
+                ? { ...mine, ...remote, ...mergeNotesIndex(remote, mine) } : mine ?? remote ?? { v: 1, papers: {}, colors: {} };
+              if (remote && mine && dirtyIndex?.undo !== undefined) {
+                const guards = Object.entries(await readNoteUndoGuards(key, dirtyIndex.undo));
+                const remoteAt = remote.colorsUpdated ?? '';
+                const colors = { ...remote.colors };
+                for (const [name, { owner, colorEdit }] of guards) {
+                  const owns = colorEdit
+                    ? remoteAt < owner.at || canonicalJson(colors[name]) === owner.content
+                    : colors[name] === owner.content;
+                  if (!owns) continue;
+                  const label = mine.colors?.[name];
+                  if (label === undefined) Reflect.deleteProperty(colors, name);
+                  else colors[name] = label;
+                }
+                notesIndex = { ...notesIndex, colors };
+                const remoteTime = Date.parse(remoteAt);
+                if (remoteAt >= (notesIndex.colorsUpdated ?? '') && Number.isFinite(remoteTime) &&
+                  canonicalJson(colors) !== canonicalJson(remote.colors ?? {})) {
+                  notesIndex.colorsUpdated = new Date(remoteTime + 1).toISOString();
+                }
+              }
             }
 
             for (const [name, row] of dirtyPapers) {
-              const mine = readPaperNotes(name, await decryptJson(key, row.env));
+              const mine = readStoredPaperNotes(name, await decryptJson(key, row.env), row.env.iv, generation);
               const theirs = await readFile(name);
-              const remote = theirs && readPaperNotes(name, theirs.value);
+              const remote = theirs && readStoredPaperNotes(name, theirs.value, theirs.iv, generation);
               const baseline = remote && theirs.updated !== row.base ? remote : mine;
-              const removed = removedUploads.has(mine.id) || notesIndex?.uploads?.[mine.id]?.deleted === true;
-              const paper = baseline !== mine || removed ? mergePaperNotes(baseline, mine, removed) : mine;
-              if (notesIndex) notesIndex.papers[paper.id] = { ...indexCounts(paper), updated: new Date().toISOString() };
+              let removed = removedUploads.has(mine.id) || notesIndex?.uploads?.[mine.id]?.deleted === true;
+              const stateName = uploadStateFile(mine.id);
+              if (stateName && !removed) {
+                const state = await readFile(stateName);
+                removed = !!(state && validateUploadState(stateName, state.value).removed) ||
+                  await localUploadRemoved(uploads, stateName, key, signal);
+              }
+              const paper = remote && row.undo !== undefined && !removed
+                ? await mergePendingNoteUndo(remote, mine, await readNoteUndoGuards(key, row.undo))
+                : baseline !== mine || removed ? mergePaperNotes(remote ?? mine, mine, removed) : mine;
+              if (notesIndex) notesIndex.papers[paper.id] = {
+                ...notesIndex.papers[paper.id], ...indexCounts(paper), updated: new Date().toISOString(),
+              };
               await send(name, encodePaperNotes(paper));
             }
 
