@@ -49,6 +49,10 @@ function architecture(path) {
         checkInternals: true,
         policies: [
           { from: local('ui'), allow: { to: [local(['ui', 'tokens']), react, radix] } },
+          {
+            from: local('ui', { fileInternalPath: 'AbstractText.tsx' }),
+            allow: { to: external(['katex', 'katex/dist/katex.min.css']) },
+          },
           { from: local('data'), allow: { to: local(['data', 'platform']) } },
           { from: local('platform'), allow: { to: local('platform') } },
           {
