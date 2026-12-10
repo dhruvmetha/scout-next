@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor, within } from 'storybook/test';
 import { PaperPost } from '../../src/ui/PaperPost';
-import clip from './fixtures/media/demo.webm';
-import thumbnail from './fixtures/media/figure-thumb.webp';
-import fullSize from './fixtures/media/figure.webp';
 import index from './fixtures/media/index.json';
-import poster from './fixtures/media/poster.webp';
+
+const assets = `${import.meta.env.BASE_URL}fixtures/media/`;
+const clip = `${assets}demo.webm`;
+const thumbnail = `${assets}figure-thumb.webp`;
+const fullSize = `${assets}figure.webp`;
+const poster = `${assets}poster.webp`;
 
 const paperId = 'sample-pipeline';
 const entry = index.papers[paperId];

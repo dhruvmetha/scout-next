@@ -80,3 +80,16 @@ test('the notes race points to the classic save and regression test', () => {
   expect(row?.[3]).toMatch(/^pushNotes:\d+$/);
   expect(row?.[4]).toBe('tests/notesrace/run.cjs');
 });
+
+test('each window 2-3 ledger row names an existing test', () => {
+  const rows = readCsv('ledger').filter(([, , , , , owner]) => owner === '2-3');
+  expect(rows).toHaveLength(4);
+  for (const [id, , , , , , reference] of rows) {
+    const [path = '', title = ''] = reference?.split('#') ?? [];
+    expect(path, id).toMatch(/^tests\/[\w/-]+\.(test|spec)\.ts$/);
+    expect(title, id).toBeTruthy();
+    const source = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+    const titles = Array.from(source.matchAll(/\b(?:test|productionTest)\(\s*(['"\x60])(.*?)\1\s*,/g), match => match[2]);
+    expect(titles, id).toContain(title);
+  }
+});

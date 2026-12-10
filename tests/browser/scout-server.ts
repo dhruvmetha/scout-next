@@ -1,18 +1,34 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { build } from 'vite';
-import { isRecord } from '../../src/data/json';
+import baseline from '../../docs/parity/classic-baseline.json' with { type: 'json' };
 import { fixtureGit } from '../../src/data/fixture-git';
+import { isRecord } from '../../src/data/json';
 
 const classicPath = '/scholar-dashboard/';
 const nextPath = '/scout-next/';
 export const fixtureApi = 'https://api.github.com/repos/synthetic/private-papers';
 const nextFixtureApi = 'https://api.github.com/repos/example-owner/fixture-library';
 const papaURL = 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js';
+const contentTypes = new Map([
+  ['.html', 'text/html'], ['.js', 'text/javascript'], ['.mjs', 'text/javascript'], ['.css', 'text/css'],
+  ['.json', 'application/json'], ['.webmanifest', 'application/manifest+json'],
+  ['.woff2', 'font/woff2'], ['.png', 'image/png'], ['.svg', 'image/svg+xml'],
+]);
+
+const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
+
+async function readBuildFile(dir: string, name: string) {
+  const file = resolve(dir, name);
+  if (!file.startsWith(dir + sep)) return;
+  const actual = await realpath(file).catch(() => undefined);
+  if (actual?.startsWith(dir + sep)) return readFile(actual).catch(() => undefined);
+}
 
 const modules = {
   ScoutDatabase: 'src/platform/database.ts',
@@ -23,7 +39,9 @@ const modules = {
   ScoutPapers: 'src/data/formats/papers.ts',
 };
 
-export async function buildScout(identity: 'preview' | 'production') {
+type ScoutBuild = { identity: 'preview' | 'production'; dir: string; bootstrap?: string };
+
+export async function buildScout(identity: ScoutBuild['identity']): Promise<ScoutBuild> {
   const dir = await mkdtemp('.tmp/scout-' + identity + '-');
   const previous = process.env.SCOUT_BUILD_IDENTITY;
   process.env.SCOUT_BUILD_IDENTITY = identity;
@@ -58,14 +76,23 @@ type Fault = (request: Omit<GitRequest, 'status'>, apply: () => Promise<Response
 
 export async function scoutServer(context: BrowserContext, files: Record<string, string | Uint8Array>) {
   const classicRoot = process.env.CLASSIC_ROOT;
+  const papaPath = process.env.CLASSIC_PAPA;
   if (!classicRoot) throw new Error('Set CLASSIC_ROOT to the frozen r49 Classic checkout');
-  const baseline: unknown = JSON.parse(await readFile('docs/parity/classic-baseline.json', 'utf8'));
-  const index = await readFile(resolve(classicRoot, 'index.html'));
-  if (!baseline || typeof baseline !== 'object' || !('index_sha256' in baseline)
-    || createHash('sha256').update(index).digest('hex') !== baseline.index_sha256) {
-    throw new Error('CLASSIC_ROOT/index.html does not match the frozen r49 baseline');
+  if (!papaPath) throw new Error('Set CLASSIC_PAPA to the frozen PapaParse 5.4.1 file');
+  const papa = await readFile(papaPath);
+  if (sha256(papa) !== 'b8e870c5d2b29772f10c9fa9a693c8b896aac8540ed6701e3cc6304c683febdb') {
+    throw new Error('CLASSIC_PAPA does not match the frozen PapaParse digest');
   }
-  const papa = await readFile(resolve(classicRoot, 'tests/fixtures/vendor/papaparse-5.4.1/package/papaparse.min.js'));
+  const gitOptions = { cwd: classicRoot, env: { ...process.env, GIT_ALLOW_PROTOCOL: '' }, maxBuffer: 4 * 1024 * 1024 };
+  const pinned = spawnSync('git', ['cat-file', '-e', `${baseline.pages_commit}^{commit}`], gitOptions).status === 0;
+  // The local Classic source checkout can have the r49 files without the Pages commit.
+  const classicFile = (name: string) => pinned
+    ? execFileSync('git', ['show', `${baseline.pages_commit}:${name}`], gitOptions)
+    : readFile(resolve(classicRoot, name));
+  const index = await classicFile('index.html');
+  if (sha256(index) !== baseline.index_sha256) {
+    throw new Error(`CLASSIC_ROOT/index.html does not match the frozen r49 baseline (${baseline.pages_commit})`);
+  }
   const git = fixtureGit({
     'papers_database.csv': 'id,title,authors,relevance_tier,arxiv_id,doi,source_ref,machine_strengths,machine_topics,machine_pdf_url\n'
       + 'example-paper-amber,Folding paper moons,Mira Example,probably,,,,,,\n'
@@ -77,11 +104,13 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
   });
   const assets = new Map<string, { body: Buffer; type: string }>([
     [classicPath, { body: index, type: 'text/html' }],
+    [classicPath + 'index.html', { body: index, type: 'text/html' }],
     ...await Promise.all(Object.entries({
-      'sw.js': 'text/javascript', 'scholar_config.js': 'text/javascript', 'manifest.webmanifest': 'application/manifest+json',
-      'icon.svg': 'image/svg+xml', 'apple-touch-icon.png': 'image/png',
+      'scholar_config.js': 'text/javascript', 'sw.js': 'text/javascript', 'manifest.webmanifest': 'application/manifest+json',
+      'icon.svg': 'image/svg+xml', 'apple-touch-icon.png': 'image/png', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png',
+      'mycopy.js': 'text/javascript', 'mycopy-pdf.js': 'text/javascript', 'brief_recipe.json': 'application/json',
     }).map(async ([name, type]) =>
-      [classicPath + name, { body: await readFile(resolve(classicRoot, name)), type }] as const)),
+      [classicPath + name, { body: await classicFile(name), type }] as const)),
     ...Object.entries({
       'instance.json': { schema: 2, data_repo: 'synthetic/private-papers', branch: 'main',
         site: 'https://synthetic.example/scholar-dashboard/', public_read: false, auth: 'pat',
@@ -92,7 +121,8 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
   ]);
   assets.set('/__test__/', { body: Buffer.from('<title>Scout fixtures</title>'), type: 'text/html' });
   assets.set('/__test__/papa.js', { body: papa, type: 'text/javascript' });
-  const builds = new Map<string, Awaited<ReturnType<typeof buildScout>>>();
+  const seed = Object.fromEntries(Object.entries(files).filter(([, value]) => typeof value === 'string'));
+  const builds = new Map<string, ScoutBuild>([[nextPath, { identity: 'preview', dir: '.tmp/w45-preview' }]]);
   let fault: Fault | undefined;
   let offline = false;
   const api = (path: string) => fixtureApi + path;
@@ -123,29 +153,32 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
         res.end(Buffer.from(await response.arrayBuffer()));
         return;
       }
+      if (req.method !== 'GET') return res.writeHead(404).end();
+      res.setHeader('cache-control', 'no-cache');
       const base = [classicPath, nextPath].find(base => path.startsWith(base));
       const selected = base ? builds.get(base) : undefined;
-      const file = base && path.slice(base.length);
-      if (req.method === 'GET' && selected && file === 'test-modules.js') {
-        res.writeHead(200, { 'content-type': 'text/javascript' }).end(selected.bootstrap);
-        return;
-      }
-      if (req.method === 'GET' && (selected || base === nextPath) && file !== undefined
-        && /^(?:|index\.html|sw\.js|manifest\.webmanifest|icon(?:-192|-512)?\.(?:png|svg)|assets\/[\w.-]+)$/.test(file)) {
-        const name = file || 'index.html';
-        const type = name.endsWith('.html') ? 'text/html' : name.endsWith('.js') ? 'text/javascript'
-          : name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml'
-          : name.endsWith('.webmanifest') ? 'application/manifest+json' : 'application/octet-stream';
-        const body = await readFile(resolve(selected?.dir ?? 'dist', name));
-        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' }).end(body);
-        return;
+      if (base && selected) {
+        const name = decodeURIComponent(path.slice(base.length)).replace(/(^|\/)$/, '$1index.html');
+        if (name === 'test-modules.js' && selected.bootstrap !== undefined) {
+          return res.writeHead(200, { 'content-type': 'text/javascript' }).end(selected.bootstrap);
+        }
+        if (name === 'fixtures/library.json' && Object.keys(seed).length) {
+          return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(seed));
+        }
+        const dir = await realpath(selected.dir);
+        const extension = extname(name);
+        const body = await readBuildFile(dir, name);
+        if (body) {
+          return res.writeHead(200, { 'content-type': contentTypes.get(extension) ?? 'application/octet-stream' }).end(body);
+        }
+        if (!name.startsWith('assets/') && !name.startsWith('fixtures/') && (!extension || extension === '.html')) {
+          const fallback = await readBuildFile(dir, '404.html');
+          if (fallback) return res.writeHead(404, { 'content-type': 'text/html' }).end(fallback);
+        }
+        return res.writeHead(404).end();
       }
       const asset = assets.get(path);
-      if (req.method === 'GET' && asset) {
-        res.writeHead(200, { 'content-type': asset.type, 'cache-control': 'no-cache' }).end(asset.body);
-        return;
-      }
-      res.writeHead(404).end();
+      return asset ? res.writeHead(200, { 'content-type': asset.type }).end(asset.body) : res.writeHead(404).end();
     })().catch(() => {
       if (res.headersSent) res.destroy();
       else res.writeHead(404).end();
@@ -163,7 +196,7 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
     setOffline(value: boolean) {
       offline = value;
     },
-    serveBuild(build: Awaited<ReturnType<typeof buildScout>> | 'classic') {
+    serveBuild(build: ScoutBuild | 'classic') {
       if (build === 'classic') builds.delete(classicPath);
       else builds.set(build.identity === 'production' ? classicPath : nextPath, build);
     },
@@ -250,6 +283,7 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
     async close() {
       await new Promise<void>((resolve, reject) => {
         http.close((error) => { if (error) reject(error); else resolve(); });
+        http.closeAllConnections();
       });
     },
   };

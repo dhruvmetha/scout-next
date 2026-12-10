@@ -38,8 +38,13 @@ export default defineConfig(({ command }) => {
     plugins: [{
       name: 'scout-html',
       apply: 'build',
-      generateBundle() {
-        this.emitFile({ type: 'asset', fileName: manifestFile, source: JSON.stringify(manifest) });
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          this.emitFile({ type: 'asset', fileName: manifestFile, source: JSON.stringify(manifest) });
+          const html = bundle['index.html'];
+          if (html?.type === 'asset') this.emitFile({ type: 'asset', fileName: '404.html', source: html.source });
+        },
       },
       transformIndexHtml(_html, { filename }) {
         return [{
@@ -53,7 +58,11 @@ export default defineConfig(({ command }) => {
               "font-src 'self'",
               ...(filename === reader
                 ? ["connect-src 'self' https://arxiv.org", "worker-src 'self'"]
-                : ["connect-src 'self' https://api.github.com", "img-src 'self'", "manifest-src 'self'", "worker-src 'self'"]),
+                : ["connect-src 'self' https://api.github.com",
+                    "img-src 'self' blob: https://arxiv.org https://export.arxiv.org",
+                    "media-src 'self' https://sites.google.com https://*.github.io",
+                    "frame-src https://www.youtube-nocookie.com",
+                    "manifest-src 'self'", "worker-src 'self'"]),
               "base-uri 'none'",
             ].join('; '),
           },

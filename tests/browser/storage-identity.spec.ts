@@ -211,6 +211,7 @@ const uploadFacts = { v: 1, id: 'upload-state-' + upload, upload, state: { futur
 
 declare const Vault: { key: CryptoKey; ready: boolean; meta: object; index: object };
 declare function vaultDerive(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey>;
+declare function vaultReady(quiet: boolean): Promise<boolean>;
 declare function vaultEncrypt(value: object, key?: CryptoKey): Promise<LocalFile['env']>;
 declare function vaultDecrypt(value: unknown, key?: CryptoKey): Promise<unknown>;
 declare function nfPut(name: string, record: LocalFile): Promise<unknown>;
@@ -272,6 +273,8 @@ productionTest('Classic, production Next and Classic again read and edit one fil
     const first = { v: 1, id: firstPaper, entries: [firstNote], annos: [annotation], ink: [], deleted: {} };
     await classic.evaluate(async ({ vault, first, zero, noteFile, at, upload, pdf, chatPath }) => {
       const key = await vaultDerive('synthetic switch phrase', Uint8Array.from(atob(vault.salt), c => c.charCodeAt(0)), vault.iter);
+      // Finish Classic's startup key check before seeding a remembered key.
+      await vaultReady(true);
       Object.assign(Vault, { key, meta: vault, ready: true, index: {
         v: 1, colors: { orange: 'Private orange label' }, papers: {
           [first.id]: { h: 1, c: 1, g: 1, d: 0, updated: at }, 'example-zero': zero,
