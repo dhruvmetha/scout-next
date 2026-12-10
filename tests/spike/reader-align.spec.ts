@@ -14,7 +14,9 @@ async function box(locator: Locator) {
 }
 
 async function printedWord(page: Page, x: number, y: number, scale: number) {
-  return page.getByRole('main', { name: 'PDF' }).locator('canvas').evaluate((canvas, { x, y, scale }) => {
+  return page.getByRole('main', { name: 'PDF' }).evaluate((host, { x, y, scale }) => {
+    // Zoom can replace the canvas between locator resolution and evaluation.
+    const canvas = host.querySelector('canvas');
     if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Expected the PDF canvas');
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Expected a 2D PDF canvas');
@@ -65,8 +67,6 @@ async function drag(locator: Locator, pointerType: 'pen' | 'touch') {
 test.beforeEach(async ({ page }) => {
   await page.goto('spikes/reader/');
   await expect(word(page, 'alpha')).toBeVisible();
-  // Inter can arrive after the first paint under load and move the words a stroke was drawn on.
-  await page.evaluate(async () => { await document.fonts.ready; });
 });
 
 test('a highlight stays on its words after zoom', async ({ page }) => {
