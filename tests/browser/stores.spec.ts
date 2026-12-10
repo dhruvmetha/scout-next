@@ -3,6 +3,9 @@ import { build } from 'vite';
 import scan from '../../docs/formats/classic-scan.json' with { type: 'json' };
 import { chatPath, indexes, schemas, seedProfile, test, upload } from './store-fixtures';
 
+// Each case seeds and reopens IndexedDB in a persistent WebKit profile; 30 s is too short on a shared machine.
+test.describe.configure({ timeout: 90_000 });
+
 const assets = new Map<string, string>();
 test.beforeAll(async () => {
   for (const identity of ['production', 'preview']) {
