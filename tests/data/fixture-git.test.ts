@@ -1,7 +1,33 @@
 import { expect, test } from 'vitest';
 import { fixtureGit } from '../../src/data/fixture-git';
+import { checkFixtureWrites } from '../browser/fixture-writes';
+import { encryptJson } from '../../src/data/vault';
 
 const api = 'https://api.github.com/repos/synthetic/private-papers';
+
+test.each(['contents', 'blob'] as const)('audits the destination and envelope of a %s write', async (kind) => {
+  const git = fixtureGit({});
+  const allowed = 'annotations/example.json';
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const encrypted = JSON.stringify(await encryptJson(key, { text: 'Private draft' }));
+  const base_tree = await treeAt(git, await head(git));
+  const readBlob = async (id: string) => {
+    const response = await git(api + '/git/blobs/' + id, { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (!response.ok) throw new Error('Unknown blob');
+    return response.text();
+  };
+  for (const [file, content, error] of [[allowed, encrypted, null], ['outside.json', encrypted, /Unexpected write/],
+    [allowed, '{"text":"readable"}', /Invalid vault envelope/]] as const) {
+    const encoded = btoa(content);
+    const entry = kind === 'contents'
+      ? { path: '/contents/' + file, method: 'PUT', body: { branch: 'main', message: 'Fixture edit', content: encoded } }
+      : { path: '/git/trees', method: 'POST', body: { base_tree, tree: [{ path: file, type: 'blob', mode: '100644',
+        sha: await sha(await request(git, '/git/blobs', 'POST', { content: encoded, encoding: 'base64' })) }] } };
+    const result = checkFixtureWrites([entry], [allowed], ['Private draft'], readBlob);
+    if (error) await expect(result).rejects.toThrow(error);
+    else await expect(result).resolves.toBeUndefined();
+  }
+});
 
 async function request(git: ReturnType<typeof fixtureGit>, path: string, method = 'GET', body?: object) {
   return git(api + path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });

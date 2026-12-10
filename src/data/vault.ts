@@ -30,7 +30,7 @@ function isTimestamp(value: unknown): boolean {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
-function validateEnvelope(envelope: unknown) {
+export function validateEnvelope(envelope: unknown) {
   if (!isRecord(envelope) || envelope.v !== 1 || !isTimestamp(envelope.updated)) {
     throw new Error('Invalid vault envelope');
   }

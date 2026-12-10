@@ -1,0 +1,31 @@
+// Pre-port client cleanup/save snapshot. Executed only in the fixture VM in pen_review_fixes.cjs.
+function isEmptyComment(a) { return a.kind === 'note' && !(a.note || '').trim(); }
+
+function dropUncitedRefs(obj) {
+  const cited = citedIds(obj, '');
+  const now = new Date().toISOString();
+  obj.annos = (obj.annos || []).filter(a => {
+    if (isEmptyComment(a) && a.id !== _acId) { obj.deleted = { ...(obj.deleted || {}), [a.id]: now }; return false; }
+    if (a.kind !== 'ref' || cited.has(a.id)) return true;
+    obj.deleted = { ...(obj.deleted || {}), [a.id]: now };
+    return false;
+  });
+}
+
+async function savePaperNotes(obj) { const _authEpoch = capturePrivateEpoch(); requireOwner();
+  LocalWork.n++;   // Phase 22: from the wait for a writable copy to the index's write, so a reload never falls between them
+  try {
+    const generation = vaultGeneration(); await privateAwait(awaitVaultWritable(), _authEpoch); checkVaultGeneration(generation);
+    if ((_uploads[obj.id] || {}).deleted) {
+      const now = new Date().toISOString(); obj.deleted = { ...(obj.deleted || {}) };
+      (obj.annos || []).concat(obj.entries || [], obj.ink || []).forEach(x => { obj.deleted[x.id] = now; });
+      obj.annos = []; obj.entries = []; obj.ink = [];
+    }
+    bumpNotesGen(obj.id);
+    dropUncitedRefs(obj);
+    Vault.cache.set(obj.id, obj);
+    indexEntryFor(obj);
+    await privateAwait(nfSave(obj.id + '.json', obj), _authEpoch);
+    await privateAwait(nfSave('_index.json', Vault.index), _authEpoch);
+  } finally { LocalWork.n--; }
+}

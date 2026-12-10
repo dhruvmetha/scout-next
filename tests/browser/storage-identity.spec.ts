@@ -1,7 +1,8 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fixtureApi, scoutServer } from './scout-server';
+import { readPaperNotes } from '../../src/data/formats/notes';
+import { type buildScout, fixtureApi, scoutServer } from './scout-server';
 import { chatPath, seedProfile, test, upload } from './store-fixtures';
 
 const classicPath = '/scholar-dashboard/';
@@ -36,10 +37,13 @@ async function warmClassic(page: Page, origin: string) {
       const response = await original('/__test__/git' + url.pathname + url.search, init);
       return new Response(response.body, { status: response.status, headers: response.headers });
     };
-    Object.assign(globalThis, { requestFixtureGit });
     if (location.pathname !== '/scholar-dashboard/') return;
     window.fetch = (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input, location.href);
+      const pdfJs = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+      if (url.href.startsWith(pdfJs)) {
+        return original('/__test__/pdfjs/' + url.href.slice(pdfJs.length), init);
+      }
       return url.href === fixtureApi || url.href.startsWith(fixtureApi + '/') ? requestFixtureGit(url, init) : original(input, init);
     };
   }, fixtureApi);
@@ -203,8 +207,10 @@ const noteFile = firstPaper + '.json';
 const at = '2001-02-03T00:00:00.000Z';
 const firstNote = { id: 'classic', text: 'Secret fold in the first draft.', created: at, updated: at };
 const nextNote = { id: 'next', text: 'Try a curved crease.', created: '2001-02-04', updated: at };
-const lastNote = { id: 'return', text: 'Compare the finished models.', created: '2001-02-05', updated: at };
+const classicText = 'Try a longer fold.';
+const lastText = 'Compare the finished models.';
 const hand = { h: 0.2, strokes: [{ id: 'handwriting-stroke', color: '#aabbcc', w: 0.01, pts: [[0.1, 0.1], [0.2, 0.2]] }] };
+const writtenNote = { id: 'written', text: '', hand, created: '2001-02-03T01:00:00.000Z', updated: at };
 const annotation = { id: 'handwriting', kind: 'hl', page: 1, quote: '', rects: [[0.1, 0.1, 0.2, 0.1]], note: '\u2060', hand };
 const zero = { h: 0, c: 0, g: 0, d: 0, updated: at };
 const uploadFile = 'upload-state-' + upload + '.json';
@@ -220,26 +226,44 @@ declare function ghNoteRead(name: string): Promise<{ env: LocalFile['env'] } | n
 declare function notesDB(store: string, mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest): Promise<unknown>;
 declare function localPdfPut(id: string, blob: Blob): Promise<unknown>;
 declare function pushNotes(): Promise<void>;
-declare function indexEntryFor(value: object): void;
+declare function chatSync(id: string): Promise<void>;
 declare const ScoutLibrary: typeof import('../../src/data/library');
 declare const ScoutVault: typeof import('../../src/data/vault');
+declare const ScoutNotes: typeof import('../../src/data/formats/notes');
 declare const ScoutWriter: typeof import('../../src/data/pinned-write');
 declare const ScoutPapers: typeof import('../../src/data/formats/papers');
 declare const readSet: ReadonlySet<string>;
-declare function requestFixtureGit(url: URL, init?: RequestInit): Promise<Response>;
 
 type LocalFile = { env: { v: number; iv: string; ct: string; updated: string }; sha: null; base: string | null; dirty: boolean };
 
 const productionTest = test.extend({ scoutIdentity: 'production' });
 
-productionTest('Classic, production Next and Classic again read and edit one filled profile', async ({ context, scoutBuild }) => {
+async function saveTypedNote(editor: Locator, text: string) {
+  const page = editor.page();
+  await editor.fill(text);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+}
+
+productionTest('Classic, production Next and Classic again read and edit one filled profile',
+  ({ context, scoutBuild }) => filledProfile({ context, scoutBuild }, false));
+
+productionTest('Classic and production Next use reader Save controls on one filled profile', ({ context, scoutBuild }) => {
+  test.fixme(true, 'The Next reader renders in Task I1, which removes this mark');
+  return filledProfile({ context, scoutBuild }, true);
+});
+
+async function filledProfile({ context, scoutBuild }: {
+  context: BrowserContext; scoutBuild: Awaited<ReturnType<typeof buildScout>>;
+}, controls: boolean) {
   test.slow(); // one scenario loads Classic and Next several times
   const { createVault, decryptJson, encryptJson } = await import('../../src/data/vault');
   const { metadata: vault, key } = await createVault('synthetic switch phrase');
   const vaultId = createHash('sha256').update(Buffer.from(vault.salt, 'base64')).digest('hex').slice(0, 32);
   const identity = { v: 1, target: 'synthetic/private-papers@main', vaultId, paper: firstPaper };
-  const chat = { ...identity, kind: 'chat-catalog', buckets: ['aa'], active: null, removed: {} };
   const chatId = 'a'.repeat(32);
+  const chat = { ...identity, kind: 'chat-catalog', buckets: ['aa'], removed: {},
+    active: { chatId, anchor: null, clock: 1, device: 'fixture-device' } };
   const tips = ['b'.repeat(32), 'c'.repeat(32)];
   const bucket = { ...identity, kind: 'chat-bucket', bucket: 'aa',
     chats: { [chatId]: { created: 981158406, title: 'Fixture branch', uploads: [], tips } } };
@@ -263,22 +287,32 @@ productionTest('Classic, production Next and Classic again read and edit one fil
     };
     oldFiles[directory + 'turns/' + turnId + '.json'] = JSON.stringify(await encryptJson(key, turn));
   }
-  const server = await scoutServer(context, { ...oldFiles, 'papers_state.csv': stateHeader + '\n' + orphan + '\n' });
+  const server = await scoutServer(context, { ...oldFiles, 'papers_state.csv': stateHeader + '\n' + orphan + '\n' }, { sharedHistory: true });
   const classicURL = server.origin + classicPath;
+  const classicReader = `${classicURL}#read/${firstPaper}/notes`;
+  const notePath = 'annotations/' + noteFile;
+  const readSaved = async () => {
+    const files = await server.files(await server.head());
+    return readPaperNotes(noteFile, await decryptJson(key, JSON.parse(files[notePath] ?? '')));
+  };
   try {
     const classic = await context.newPage();
     await warmClassic(classic, server.origin);
+    const papers = 'id,title,authors,relevance_tier,arxiv_id,doi,source_ref,machine_strengths,machine_topics,machine_pdf_url\n';
+    const source = controls ? `${server.origin}/__test__/paper.pdf` : '';
+    const row = (title: string) => `${firstPaper},${title},Mira Example,probably,,,,,,${source}\n`;
+    await server.advance({ 'papers_database.csv': papers + row('Folding paper moons') });
     await classic.goto(classicURL);
     await expect.poll(() => classic.evaluate(() => Private.state)).toBe('verified');
     await waitForWorker(classic, classicPath);
-    const first = { v: 1, id: firstPaper, entries: [firstNote], annos: [annotation], ink: [], deleted: {} };
+    const first = { v: 1, id: firstPaper, entries: [firstNote, writtenNote], annos: [annotation], ink: [], deleted: {} };
     await classic.evaluate(async ({ vault, first, zero, noteFile, at, upload, pdf, chatPath }) => {
       const key = await vaultDerive('synthetic switch phrase', Uint8Array.from(atob(vault.salt), c => c.charCodeAt(0)), vault.iter);
       // Finish Classic's startup key check before seeding a remembered key.
       await vaultReady(true);
       Object.assign(Vault, { key, meta: vault, ready: true, index: {
         v: 1, colors: { orange: 'Private orange label' }, papers: {
-          [first.id]: { h: 1, c: 1, g: 1, d: 0, updated: at }, 'example-zero': zero,
+          [first.id]: { h: 1, c: 1, g: 2, d: 0, updated: at }, 'example-zero': zero,
         },
       } });
       await notesDB('keys', 'readwrite', store => store.put({ key, salt: vault.salt }, 'k'));
@@ -288,31 +322,57 @@ productionTest('Classic, production Next and Classic again read and edit one fil
         await nfPut(name, { env: await vaultEncrypt(value), sha: null, dirty: true, base: null });
       }
       await pushNotes();
+      await chatSync(first.id);
     }, { vault, first, zero, noteFile, at, upload, pdf, chatPath });
+    await classic.goto('about:blank');
+    await classic.goto(classicReader);
+    await expect(classic.getByText(firstNote.text, { exact: true })).toBeVisible();
+    await classic.locator('[data-id="classic"]').getByRole('button', { name: 'Edit', exact: true }).click();
+    await saveTypedNote(classic.locator('#rpNotes'), classicText);
+    await classic.locator('[data-hw="written"]').dispatchEvent('pointerdown', { pointerType: 'pen' });
+    const pad = classic.getByLabel('Writing area');
+    await expect(pad).toBeVisible();
+    await pad.evaluate(el => {
+      const { left, top, width } = el.getBoundingClientRect();
+      for (const [type, x] of [['pointerdown', 0.25], ['pointermove', 0.5], ['pointerup', 0.75]] as const) {
+        el.dispatchEvent(new PointerEvent(type, { pointerType: 'pen', pointerId: 1, bubbles: true,
+          clientX: left + x * width, clientY: top + width / 8, button: 0, pressure: 0.5 }));
+      }
+    });
+    await classic.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(pad).toBeHidden();
+    await expect.poll(readSaved, { timeout: 15_000 }).toMatchObject({ entries: [
+      { id: firstNote.id, text: classicText },
+      { id: writtenNote.id, text: '', hand: { strokes: [hand.strokes[0],
+        { pts: expect.arrayContaining([[0.25, 0.125], [0.75, 0.125]]) }] } },
+    ] });
+    const classicSaved = await readSaved();
     const before = await server.head();
-    expect(await server.files(before)).toHaveProperty(['annotations/' + noteFile]);
     await classic.close();
 
-    const workerChange = await server.advance({ 'papers_database.csv':
-      'id,title,authors,relevance_tier,arxiv_id,doi,source_ref,machine_strengths,machine_topics,machine_pdf_url\n'
-      + 'example-paper-amber,Folding a model moon,Mira Example,probably,,,,,,\n' });
+    const workerChange = await server.advance({ 'papers_database.csv': papers + row('Folding a model moon') });
     server.serveBuild(scoutBuild);
     const probe = await context.newPage();
     await probe.goto(server.origin + '/__test__/');
-    const updateWorker = () => probe.evaluate(async (url) => {
-      const worker = await navigator.serviceWorker.getRegistration(url);
-      if (!worker) throw new Error('Classic registration is missing');
-      await worker.update();
-    }, classicURL);
-    await updateWorker();
-    await expect.poll(() => probe.evaluate(() => caches.keys())).toContain('scout-app-shell-v1');
+    const updateWorker = async (next: boolean) => {
+      await probe.evaluate(async url => {
+        const worker = await navigator.serviceWorker.getRegistration(url);
+        if (!worker) throw new Error('Reader registration is missing');
+        await worker.update();
+      }, classicURL);
+      await expect.poll(() => probe.evaluate(async url => {
+        const next = (await caches.keys()).includes('scout-app-shell-v1');
+        const worker = await navigator.serviceWorker.getRegistration(url);
+        return { ready: worker?.active?.state === 'activated' && !worker.installing && !worker.waiting, next };
+      }, classicURL)).toEqual({ ready: true, next });
+    };
+    await updateWorker(true);
     const next = await context.newPage();
     await expect((await next.goto(classicURL))?.text()).resolves.toContain('<div id="root">');
     await waitForWorker(next, classicPath);
     await next.addScriptTag({ url: classicURL + 'test-modules.js', type: 'module' });
-    const read = await next.evaluate(async ({ vault, noteFile, nextNote, upload, chatPath, firstPaper }) => {
-      const request = (url: string, init?: RequestInit) => requestFixtureGit(new URL(url), init);
-      const library = ScoutLibrary.openFixtureLibrary(request);
+    const read = await next.evaluate(async ({ vault, noteFile, nextNote, upload, chatPath, firstPaper, controls }) => {
+      const library = ScoutLibrary.openFixtureLibrary();
       const db = await ScoutDatabase.openDatabase('scholar_notes');
       const pdfs = await ScoutDatabase.openDatabase('scholar_pdfs');
       const chats = await ScoutDatabase.openDatabase('scholar_chats');
@@ -324,16 +384,17 @@ productionTest('Classic, production Next and Classic again read and edit one fil
         const head = await library.head();
         const remote = await library.readAt(head, 'annotations/' + noteFile);
         const envelope: unknown = JSON.parse(remote?.text ?? '');
-        const value = await ScoutVault.decryptJson(key, envelope);
-        if (!value || typeof value !== 'object' || !('entries' in value) || !Array.isArray(value.entries)
-          || !envelope || typeof envelope !== 'object' || !('updated' in envelope) || typeof envelope.updated !== 'string') {
+        const value = ScoutNotes.readPaperNotes(noteFile, await ScoutVault.decryptJson(key, envelope));
+        if (!envelope || typeof envelope !== 'object' || !('updated' in envelope) || typeof envelope.updated !== 'string') {
           throw new Error('Classic did not publish the note');
         }
-        const entries: unknown[] = value.entries;
-        const env = await ScoutVault.encryptJson(key, { ...value, entries: [...entries, nextNote] });
-        await ScoutDatabase.databaseTransaction(db, ['files'], 'readwrite',
-          tx => tx.objectStore('files').put({ env, sha: null, base: envelope.updated, dirty: true }, noteFile));
-        await library.flushNotes({ key, meta: vault, generation: new AbortController() });
+        if (!controls) {
+          const edit = ScoutNotes.encodePaperNotes({ ...value, entries: [...value.entries, nextNote] });
+          const env = await ScoutVault.encryptJson(key, edit);
+          await ScoutDatabase.databaseTransaction(db, ['files'], 'readwrite',
+            tx => tx.objectStore('files').put({ env, sha: null, base: envelope.updated, dirty: true }, noteFile));
+          await library.flushNotes({ key, meta: vault, generation: new AbortController() });
+        }
         await ScoutWriter.writePinned({
           target: { repo: 'example-owner/fixture-library', branch: 'main' }, signal: new AbortController().signal,
           message: 'Mark the fixture paper read', maxAttempts: 2, baseline: new Map(), local: new Map([[firstPaper, { is_read: 'true' }]]),
@@ -346,7 +407,7 @@ productionTest('Classic, production Next and Classic again read and edit one fil
             const edit = ScoutPapers.mergePaperEdits(pair, baseline, local, { interest: name => name });
             return [{ path: edit.file, content: new TextDecoder().decode(edit.bytes) }];
           },
-        }, request);
+        }, library.request);
         const blob = await ScoutDatabase.databaseTransaction(pdfs, ['files'], 'readonly', tx => tx.objectStore('files').get(upload));
         return {
           head, value, versions: [db.version, pdfs.version, chats.version], extractable: key.extractable,
@@ -359,69 +420,66 @@ productionTest('Classic, production Next and Classic again read and edit one fil
         pdfs.close();
         chats.close();
       }
-    }, { vault, noteFile, nextNote, upload, chatPath, firstPaper });
+    }, { vault, noteFile, nextNote, upload, chatPath, firstPaper, controls });
     expect(read).toMatchObject({
-      head: workerChange, value: first, versions: [1, 1, 2], extractable: false,
-      pdf, outbox: { revision: 1 }, pending: { dirty: false },
+      head: workerChange, value: classicSaved, versions: [1, 1, 2], extractable: false,
+      pdf, pending: { dirty: false },
     });
+    expect(read.outbox).toEqual({ revision: 1, notBefore: 981158406000 });
+    if (controls) {
+      await next.goto(`${classicURL}#paper/${firstPaper}/read`);
+      await next.getByRole('button', { name: 'Notes', exact: true }).click();
+      await expect(next.getByText(classicText, { exact: true })).toBeVisible();
+      await next.getByRole('button', { name: 'Add note', exact: true }).click();
+      await saveTypedNote(next.getByRole('textbox').filter({ visible: true }), nextNote.text);
+      await expect.poll(readSaved, { timeout: 15_000 }).toMatchObject({
+        entries: [...classicSaved.entries, { text: nextNote.text }],
+      });
+    }
     await next.close();
 
     server.serveBuild('classic');
-    await updateWorker();
-    await expect.poll(() => probe.evaluate(() => caches.keys())).not.toContain('scout-app-shell-v1');
+    await updateWorker(false);
     const rollback = await context.newPage();
-    await rollback.goto(classicURL);
-    await expect.poll(() => rollback.evaluate(() => Private.state)).toBe('verified');
-    const final = await rollback.evaluate(async ({ vault, noteFile, lastNote, uploadFile, upload, chatPath }) => {
-      const savedKey = await notesDB('keys', 'readonly', store => store.get('k'));
-      if (!savedKey || typeof savedKey !== 'object' || !('key' in savedKey)
-        || !(savedKey.key instanceof CryptoKey)) throw new Error('Remembered key does not survive rollback');
-      Object.assign(Vault, { key: savedKey.key, meta: vault, ready: true });
-      const current = await ghNoteRead(noteFile);
-      const value = current && await vaultDecrypt(current.env);
-      if (!current || !value || typeof value !== 'object' || !('entries' in value) || !Array.isArray(value.entries)) {
-        throw new Error('Next did not publish its edit');
-      }
-      const entries: unknown[] = value.entries;
-      const edited = { ...value, entries: [...entries, lastNote] };
-      const baseIndex = await ghNoteRead('_index.json');
-      const indexValue = baseIndex && await vaultDecrypt(baseIndex.env);
-      if (!baseIndex || !indexValue || typeof indexValue !== 'object') throw new Error('Next index is missing');
-      Vault.index = indexValue;
-      indexEntryFor(edited);
-      for (const [name, record, base] of [[noteFile, edited, current.env.updated], ['_index.json', Vault.index, baseIndex.env.updated]] as const) {
-        await nfPut(name, { env: await vaultEncrypt(record), sha: null, base, dirty: true });
-      }
-      await pushNotes();
+    await expect((await rollback.goto(classicReader))?.text()).resolves.toContain('id="readerBody"');
+    await expect(rollback.getByText(nextNote.text, { exact: true })).toBeVisible();
+    await rollback.getByRole('button', { name: 'Add note', exact: true }).click();
+    await saveTypedNote(rollback.locator('#rpNotes'), lastText);
+    await expect.poll(readSaved, { timeout: 15_000 }).toMatchObject({
+      entries: [...classicSaved.entries, { text: nextNote.text }, { text: lastText }],
+    });
+    const final = await rollback.evaluate(async ({ noteFile, uploadFile, upload, chatPath }) => {
       const published = await ghNoteRead(noteFile);
       const index = await ghNoteRead('_index.json');
       const uploadState = await ghNoteRead(uploadFile);
       const blob = await localPdfGet(upload);
       return {
-        value, published: published && await vaultDecrypt(published.env), index: index && await vaultDecrypt(index.env),
+        published: published && await vaultDecrypt(published.env), index: index && await vaultDecrypt(index.env),
         uploadState: uploadState && await vaultDecrypt(uploadState.env),
         pdf: blob && Array.from(new Uint8Array(await blob.arrayBuffer())), paperTitle: findPaper('example-paper-amber')?.title,
         markedRead: readSet.has('example-paper-amber'),
         outbox: await chatDB(['outbox'], 'readonly', tx => tx.objectStore('outbox').get(chatPath)),
         pending: await nfGet(noteFile),
       };
-    }, { vault, noteFile, lastNote, uploadFile, upload, chatPath });
+    }, { noteFile, uploadFile, upload, chatPath });
     const visibleAnnotation = { ...annotation, note: '' };
     expect(final).toMatchObject({
-      value: { entries: [firstNote, nextNote], annos: [visibleAnnotation] },
-      published: { entries: [firstNote, nextNote, lastNote], annos: [visibleAnnotation] },
-      index: { papers: { [firstPaper]: { g: 3, c: 1 }, 'example-zero': zero }, colors: { orange: 'Private orange label' } },
-      uploadState: uploadFacts, outbox: { revision: 1 }, pending: { dirty: false }, pdf, paperTitle: 'Folding a model moon', markedRead: true,
+      published: { entries: [...classicSaved.entries, { text: nextNote.text }, { text: lastText }], annos: [visibleAnnotation] },
+      index: { papers: { [firstPaper]: { g: 4, c: 1 }, 'example-zero': zero }, colors: { orange: 'Private orange label' } },
+      uploadState: uploadFacts, pending: { dirty: false }, pdf, paperTitle: 'Folding a model moon', markedRead: true,
     });
+    expect(final.outbox).toEqual(read.outbox);
     const tip = await server.files(await server.head());
     expect(Object.keys(tip).sort()).toEqual(Object.keys(await server.files(before)).sort());
     expect(tip).toMatchObject(oldFiles);
     expect(tip['papers_state.csv']).toBe([stateHeader, orphan, firstPaper + ',true,,,,,,,,,,,', ''].join('\r\n'));
     expect(await decryptJson(key, JSON.parse(tip['annotations/' + noteFile] ?? ''))).toMatchObject({ annos: [annotation] });
     expect(tip['papers_database.csv']).toBe((await server.files(workerChange))['papers_database.csv']);
-    server.expectEncryptedWrites(firstNote.text, 'Private orange label', hand.strokes[0]?.id ?? '', uploadFacts.state.futureFeature.title);
+    await server.expectEncryptedWrites(['annotations/' + noteFile, 'annotations/_index.json', 'papers_database.csv', 'papers_state.csv'],
+      'synthetic switch phrase', firstNote.text, classicText, nextNote.text, lastText,
+      'Private orange label', 'handwriting-stroke', uploadFacts.state.futureFeature.title);
   } finally {
     await context.close();
     await server.close();
   }
-});
+}

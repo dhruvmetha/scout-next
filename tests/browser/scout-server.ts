@@ -4,10 +4,11 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { build } from 'vite';
 import baseline from '../../docs/parity/classic-baseline.json' with { type: 'json' };
 import { fixtureGit } from '../../src/data/fixture-git';
+import { checkFixtureWrites } from './fixture-writes';
 import { isRecord } from '../../src/data/json';
 
 const classicPath = '/scholar-dashboard/';
@@ -16,6 +17,10 @@ const gitRelay = '/__test__/git/repos/';
 export const fixtureApi = 'https://api.github.com/repos/synthetic/private-papers';
 const nextFixtureApi = 'https://api.github.com/repos/example-owner/fixture-library';
 const papaURL = 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js';
+const pdfAssets = {
+  'pdf.min.mjs': '27fc2a057a00f92a4334ad06e17dbd7259912954e9fb7f76400bcca5fd190a9c',
+  'pdf.worker.min.mjs': '1baa1844c89c80a5b2797c916e75ab29254be46d8e9cb53cb6364d7aad84be36',
+};
 const contentTypes = new Map([
   ['.html', 'text/html'], ['.js', 'text/javascript'], ['.mjs', 'text/javascript'], ['.css', 'text/css'],
   ['.json', 'application/json'], ['.webmanifest', 'application/manifest+json'],
@@ -38,6 +43,7 @@ const modules = {
   ScoutVault: 'src/data/vault.ts',
   ScoutWriter: 'src/data/pinned-write.ts',
   ScoutPapers: 'src/data/formats/papers.ts',
+  ScoutNotes: 'src/data/formats/notes.ts',
 };
 
 type ScoutBuild = { identity: 'preview' | 'production'; dir: string; bootstrap?: string };
@@ -124,6 +130,7 @@ export async function scoutServer(
   ]);
   assets.set('/__test__/', { body: Buffer.from('<title>Scout fixtures</title>'), type: 'text/html' });
   assets.set('/__test__/papa.js', { body: papa, type: 'text/javascript' });
+  assets.set('/__test__/paper.pdf', { body: await readFile('tests/spike/fixture.pdf'), type: 'application/pdf' });
   const seed = Object.fromEntries(Object.entries(files).filter(([, value]) => typeof value === 'string'));
   const builds = new Map<string, ScoutBuild>([[nextPath, { identity: 'preview', dir: '.tmp/w45-preview' }]]);
   const relayClients: Page[] = [];
@@ -160,6 +167,12 @@ export async function scoutServer(
         return;
       }
       if (req.method !== 'GET') return res.writeHead(404).end();
+      for (const [name, digest] of Object.entries(pdfAssets)) {
+        if (path !== '/__test__/pdfjs/' + name) continue;
+        const body = await readFile(resolve(classicRoot, 'tests/fixtures/vendor/pdfjs-dist-4.10.38/package/build', name));
+        if (sha256(body) !== digest) throw new Error('Classic PDF.js digest mismatch for ' + name);
+        return res.writeHead(200, { 'content-type': 'text/javascript' }).end(body);
+      }
       res.setHeader('cache-control', 'no-cache');
       const base = [classicPath, nextPath].find(base => path.startsWith(base));
       const selected = base ? builds.get(base) : undefined;
@@ -275,17 +288,12 @@ export async function scoutServer(
       await visit('');
       return files;
     },
-    expectEncryptedWrites(...secrets: string[]) {
-      for (const { method, body } of requests) {
-        if (method === 'GET') continue;
-        const payload = JSON.stringify(body);
-        const decoded = isRecord(body) && typeof body.content === 'string'
-          ? Buffer.from(body.content, 'base64').toString() : '';
-        for (const secret of secrets) {
-          expect(payload).not.toContain(secret);
-          expect(decoded).not.toContain(secret);
-        }
-      }
+    expectEncryptedWrites(paths: readonly (string | RegExp)[], ...secrets: string[]) {
+      return checkFixtureWrites(requests, paths, secrets, async sha => {
+        const blob = await git(api('/git/blobs/' + sha), { headers: { Accept: 'application/vnd.github.raw+json' } });
+        if (!blob.ok) throw new Error('Missing fixture blob ' + sha);
+        return blob.text();
+      });
     },
     async close() {
       await new Promise<void>((resolve, reject) => {
