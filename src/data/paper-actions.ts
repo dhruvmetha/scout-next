@@ -1,7 +1,9 @@
 import { type Paper } from './catalog';
 import { machineLanes, mergeListDefinitions, paperIsSaved, readListDefinitions, readingListsPath } from './formats/lists';
 import { mergePaperEdits, readPaperPair } from './formats/papers';
-import { type openFixtureLibrary } from './library';
+import { fixtureTarget, type openFixtureLibrary } from './library';
+import { localListAddedDate, openListMetadata } from './list-metadata';
+import { type NotesVault } from './notes-sync';
 import { writePinned } from './pinned-write';
 
 type FixtureSession = ReturnType<typeof openFixtureLibrary>;
@@ -9,9 +11,7 @@ type Fields = NonNullable<ReturnType<Parameters<typeof mergePaperEdits>[1]['get'
 type Lists = ReturnType<typeof readListDefinitions>;
 type CanonicalInterest = Parameters<typeof mergePaperEdits>[3]['interest'];
 type Patch = { readonly fields: Fields; readonly list?: Lists[string] };
-const target = Object.freeze({ repo: 'example-owner/fixture-library', branch: 'main' });
 const toRead = 'To read';
-const NOT_PROJECTS = [...machineLanes, toRead];
 
 export type CapturedPaperEdit = {
   readonly operationId: string;
@@ -21,6 +21,7 @@ export type CapturedPaperEdit = {
   readonly change: Patch;
   readonly target: { readonly repo: string; readonly branch: string };
   readonly signal: AbortSignal;
+  readonly membershipDate?: { before?: string | null; after: string | null; written?: boolean };
 };
 
 type Action = { kind: 'pass' | 'read' | 'restore' }
@@ -30,7 +31,10 @@ type Action = { kind: 'pass' | 'read' | 'restore' }
   | { kind: 'reason'; operationId: string; reason: string }
   | { kind: 'strength'; interest: string; strength: 'about' | 'partly' | 'touches' };
 
-type ActionView = { scope: object; paper: Paper; lists: Lists; papers: readonly Paper[] };
+type ActionView = {
+  scope: object; paper: Paper; lists: Lists; papers: readonly Paper[];
+  listMetadata?: Awaited<ReturnType<typeof openListMetadata>>['listMetadata'];
+};
 type Press = {
   readonly state: 'live' | 'cancelled' | 'committed';
   reconcile(current: ActionView | undefined): void;
@@ -38,7 +42,7 @@ type Press = {
 };
 type NewListRefusal = 'empty' | 'pipe' | 'machine-lane' | 'reading-list' | 'reserved' | 'already-exists' | 'formerly-used';
 
-function membership(paper: Paper, names: readonly string[]) {
+export function membership(paper: { user_lists?: string }, names: readonly string[]) {
   return (paper.user_lists ?? '').split('|').filter(name => names.includes(name)).join('|');
 }
 
@@ -65,24 +69,44 @@ function canPass(paper: Paper, lists: Lists) {
     && (paper.is_passed === 'true' || !paperIsSaved(paper, lists));
 }
 
-function destination(lists: Lists, listId: string | undefined, created?: Lists[string]) {
+export function destination(lists: Lists, listId: string | undefined, created?: Lists[string]) {
   if (!listId) return undefined;
   if (listId === 'to-read') return { name: toRead, names: [toRead] };
   const row = Object.hasOwn(lists, listId) ? lists[listId] : created;
   return row?.deleted ? undefined : row;
 }
 
-function newListNameRefusal(name: string, lists: Lists, papers: readonly Paper[]): NewListRefusal | undefined {
+export function newListNameRefusal(name: string, lists: Lists, papers: readonly Paper[], ownId?: string): NewListRefusal | undefined {
   if (!name) return 'empty';
   if (name.includes('|')) return 'pipe';
   if (machineLanes.includes(name)) return 'machine-lane';
   const typed = name.toLowerCase();
   if (typed === toRead.toLowerCase() || typed === 'reading list') return 'reading-list';
-  if (NOT_PROJECTS.includes(name) || name in Object.prototype) return 'reserved';
-  const definitions = Object.values(lists);
-  if (definitions.some(row => !row.deleted && row.name === name)) return 'already-exists';
-  if (definitions.some(row => row.names.includes(name))) return 'formerly-used';
-  if (papers.some(paper => paper.user_lists?.split('|').includes(name))) return 'already-exists';
+  if (name in Object.prototype) return 'reserved';
+  const family = new Set<string>();
+  for (let id = ownId; id && !family.has(id); id = lists[id]?.restores) family.add(id);
+  const other = Object.entries(lists).filter(([id]) => !family.has(id)).map(([, row]) => row);
+  if (other.some(row => !row.deleted && row.name === name)) return 'already-exists';
+  if (other.some(row => row.names.includes(name))) return 'formerly-used';
+  if (!(ownId && lists[ownId]?.names.includes(name)) && papers.some(paper => membership(paper, [name]))) return 'already-exists';
+}
+
+export function newList(name: string) {
+  const created = new Date().toISOString();
+  return {
+    listId: 'list-' + crypto.randomUUID(),
+    definition: { name, names: [name], created, at: created, interest: null, deleted: false },
+  };
+}
+
+export async function readListInputs(read: (path: string) => ReturnType<FixtureSession['readAt']>) {
+  const [metadata, state, definitions] = await Promise.all([
+    read('papers_database.csv'), read('papers_state.csv'), read(readingListsPath),
+  ]);
+  if (!metadata) throw new Error('Missing fixture papers');
+  const pair = readPaperPair(metadata.bytes, state?.bytes ?? null);
+  const text = definitions?.text ?? null;
+  return { pair, papers: pair.rows, lists: readListDefinitions(text), text };
 }
 
 function owns(edit: CapturedPaperEdit, expected: Fields, paper: Paper, lists: Lists, canonicalInterest: CanonicalInterest) {
@@ -110,6 +134,7 @@ export function createPaperActions(
   function begin(view: ActionView, action: Action): Press | { reason: NewListRefusal } | undefined;
   function begin(view: ActionView, action: Action): Press | { reason: NewListRefusal } | undefined {
     if (signal.aborted) return undefined;
+    observe(view);
     const { paper, lists, scope } = view;
     const hidden = paper.is_hidden;
     const operationId = crypto.randomUUID();
@@ -137,9 +162,9 @@ export function createPaperActions(
         const name = action.name.trim();
         const reason = newListNameRefusal(name, lists, view.papers);
         if (reason) return { reason };
-        listId = operationId;
-        const created = new Date().toISOString();
-        list = { name, names: [name], created, at: created, interest: null, deleted: false };
+        const created = newList(name);
+        listId = created.listId;
+        list = created.definition;
         fields = { user_lists: name };
         break;
       }
@@ -170,8 +195,23 @@ export function createPaperActions(
 
     const baseline = Object.fromEntries(Object.keys(fields).map(field => [field, paper[field] ?? '']));
     const change = { fields, ...(list && { list }) };
-    const edit = { operationId, paperId: paper.id, ...(listId && { listId }), baseline: { fields: baseline }, change, target, signal };
-    if (listId) baseline.user_lists = membership(paper, destination(lists, listId, list)?.names ?? []);
+    const selected = destination(lists, listId, list);
+    let membershipDate: CapturedPaperEdit['membershipDate'];
+    if (selected) {
+      if (fields.user_lists) membershipDate = { after: new Date().toISOString() };
+      else {
+        const dates = view.listMetadata?.(selected.name, listId)?.added;
+        const before = dates
+          ? Object.hasOwn(dates, paper.id) ? dates[paper.id] ?? null : null
+          : localListAddedDate([selected.name, ...selected.names], paper.id);
+        membershipDate = { before, after: null };
+      }
+    }
+    const edit: CapturedPaperEdit = {
+      operationId, paperId: paper.id, baseline: { fields: baseline }, change, target: fixtureTarget, signal,
+      ...(listId && { listId }), ...(membershipDate && { membershipDate }),
+    };
+    if (selected) baseline.user_lists = membership(paper, selected.names);
     if (fields.match_strengths !== undefined) {
       baseline.match_strengths = strengthEntries(paper.match_strengths ?? '', strengthInterest(edit, canonicalInterest), canonicalInterest).join('|');
     }
@@ -213,37 +253,59 @@ export function createPaperActions(
     };
   }
 
+  function observe({ papers, lists }: Pick<ActionView, 'papers' | 'lists'>) {
+    if (signal.aborted) return;
+    const byId = new Map(papers.map(paper => [paper.id, paper]));
+    for (const [id, edit] of records) {
+      if (!edit.membershipDate?.written) continue;
+      const paper = byId.get(edit.paperId);
+      if (!paper || paper._goneRemote || !owns(edit, edit.change.fields, paper, lists, canonicalInterest)) records.delete(id);
+    }
+  }
+
   function undo(operationId: string, current: ActionView) {
+    observe(current);
     const edit = records.get(operationId);
     if (!edit || signal.aborted || !owns(edit, edit.change.fields, current.paper, current.lists, canonicalInterest)) return false;
-    enqueue({ ...edit, operationId: crypto.randomUUID(), baseline: { fields: edit.change.fields }, change: edit.baseline });
+    enqueue({
+      ...edit, operationId: crypto.randomUUID(), baseline: { fields: edit.change.fields }, change: edit.baseline,
+      ...(edit.membershipDate && { membershipDate: { after: edit.membershipDate.before ?? null } }),
+    });
     records.delete(operationId);
     return true;
   }
 
-  return { begin, undo };
+  return { begin, observe, undo };
 }
 
-export async function writePaperEdit(session: FixtureSession, edit: CapturedPaperEdit, canonicalInterest: CanonicalInterest) {
+export async function writePaperEdit(
+  session: FixtureSession, edit: CapturedPaperEdit, canonicalInterest: CanonicalInterest, vault?: NotesVault,
+) {
   const { paperId, listId, baseline, change, signal } = edit;
+  const dates = listId ? edit.membershipDate ?? { after: change.fields.user_lists ? new Date().toISOString() : null } : undefined;
   function checkOwnership() {
     if (session.signal !== signal
-      || edit.target.repo !== target.repo || edit.target.branch !== target.branch) throw new Error('Fixture session changed');
+      || edit.target.repo !== fixtureTarget.repo || edit.target.branch !== fixtureTarget.branch) throw new Error('Fixture session changed');
     signal.throwIfAborted();
   }
 
-  await writePinned({
-    target, signal, baseline, local: change, checkOwnership, maxAttempts: 4, message: 'Update fixture paper',
-    acknowledge() {},
+  checkOwnership();
+  if (dates?.after === null && dates.before === undefined && listId) {
+    const head = await session.head();
+    const snapshot = await readListInputs(path => session.readAt(head, path));
+    const list = destination(snapshot.lists, listId);
+    if (list) {
+      const metadata = await openListMetadata(session, { head, ...snapshot }, vault);
+      const added = metadata.listMetadata(list.name, listId)?.added;
+      dates.before = added && Object.hasOwn(added, paperId) ? added[paperId] ?? null : null;
+    }
+  }
+  if (!dates?.written) await writePinned({
+    target: fixtureTarget, signal, baseline, local: change, checkOwnership, maxAttempts: 4, message: 'Update fixture paper',
+    acknowledge() { if (dates) dates.written = true; },
     async merge(read, before, after) {
-      const [metadata, state, definitions] = await Promise.all([
-        read('papers_database.csv'), read('papers_state.csv'), read(readingListsPath),
-      ]);
-      if (!metadata) throw new Error('Missing fixture papers');
-      const pair = readPaperPair(metadata.bytes, state?.bytes ?? null);
-      const paper = pair.rows.find(row => row.id === paperId);
-      const text = definitions?.text ?? null;
-      const lists = readListDefinitions(text);
+      const { pair, papers, lists, text } = await readListInputs(read);
+      const paper = papers.find(row => row.id === paperId);
       if (!paper || !owns(edit, before.fields, paper, lists, canonicalInterest)
         || (after.fields.is_passed !== before.fields.is_passed && before.fields.is_hidden === undefined
           && !canPass(paper, lists))) {
@@ -274,7 +336,20 @@ export async function writePaperEdit(session: FixtureSession, edit: CapturedPape
       return files;
     },
     async confirms(read, files) {
+      if (listId) return false;
       return (await Promise.all(files.map(async file => (await read(file.path))?.text === file.content))).every(Boolean);
     },
   }, session.request);
+  if (listId && dates) {
+    const head = await session.head();
+    const snapshot = await readListInputs(path => session.readAt(head, path));
+    const list = destination(snapshot.lists, listId);
+    const paper = snapshot.papers.find(row => row.id === paperId);
+    if (!list || !paper || !owns(edit, change.fields, paper, snapshot.lists, canonicalInterest)) return;
+    const metadata = await openListMetadata(session, { head, ...snapshot }, vault);
+    const current = metadata.listMetadata(list.name, listId);
+    if (current && (Object.hasOwn(current.added, paperId) ? current.added[paperId] : null) !== dates.after) {
+      await metadata.updateListMetadata(current, { added: { [paperId]: dates.after } });
+    }
+  }
 }

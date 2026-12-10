@@ -345,3 +345,29 @@ test.skipIf(!inBrowser).each([readingListsPath, indexPath])('lists-definitions r
     db.close();
   }
 });
+
+test.skipIf(!inBrowser)('publishes the list tombstone and keeps the restore snapshot on the deleting device', async () => {
+  const { key, metadata } = await createVault('example vault');
+  const envelope = await encryptJson(key, { v: 1, papers: {}, lists: {
+    Models: { created, at, added: { [paper.id]: at } }, Other: { created, at },
+  } });
+  const git = fixtureGit({
+    [vaultPath]: JSON.stringify(metadata), [indexPath]: JSON.stringify(envelope),
+    [readingListsPath]: definitions({ 'list-models': { deleted: true } }),
+  });
+  const db = await openDatabase('scholar_notes');
+  try {
+    const { session, recordListDeletion, restorableList } = await open(git, [], {
+      key, meta: metadata, generation: new AbortController(),
+    });
+    await recordListDeletion('Models', 'list-models', [paper.id], { added: { [paper.id]: at }, notFor: [] }, false);
+    expect(restorableList('Models')).toMatchObject({ ids: [paper.id], added: { [paper.id]: at } });
+    const file = await session.readAt(await session.head(), indexPath);
+    const decrypted: unknown = await decryptJson(key, JSON.parse(file?.text ?? 'null'));
+    expect(decrypted).toMatchObject({ lists: { Models: { deleted: true }, Other: { created, at } } });
+    expect(decrypted).not.toHaveProperty('lists.Models.restore');
+  } finally {
+    await databaseTransaction(db, ['files'], 'readwrite', tx => tx.objectStore('files').clear());
+    db.close();
+  }
+});

@@ -19,10 +19,13 @@ const emptyIndex: NotesIndex = { v: 1, papers: {} };
 const exclusionLimit = 500;
 
 type Definitions = ReturnType<typeof readListDefinitions>;
+type ListRows = NonNullable<NotesIndex['lists']>;
+type ListData = { added: Readonly<Record<string, string>>; notFor: readonly string[] };
 type ListChanges = {
   added?: Readonly<Record<string, string | null>>;
   notFor?: ReadonlyMap<string, boolean>;
   interests?: readonly string[];
+  move?: { from: string; before: ListData; after: ListData };
 };
 
 function listMap(key: string) {
@@ -38,12 +41,60 @@ function storedLists() {
   return readNotesIndex({ ...emptyIndex, lists: listMap(metaKey) }).lists;
 }
 
-function definitionFor(lists: Definitions, name: string) {
+export function definitionFor(lists: Definitions, name: string) {
   return Object.entries(lists).find(([, row]) => row.name === name && !row.deleted);
 }
 
 function isDate(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+function listData(row: ListRows[string] | undefined) {
+  return {
+    added: Object.fromEntries(Object.entries(isRecord(row?.added) ? row.added : {}).flatMap(([paper, date]) =>
+      isDate(date) ? [[paper, date] as const] : [])),
+    notFor: (Array.isArray(row?.notFor) ? row.notFor : []).filter((value): value is string => typeof value === 'string'),
+  };
+}
+
+function editListData(current: ListData, changes: ListChanges) {
+  const dates = new Map(Object.entries(current.added));
+  const exclusions = new Set(current.notFor);
+  const move = changes.move;
+  if (move) {
+    const before = new Map(Object.entries(move.before.added));
+    const after = new Map(Object.entries(move.after.added));
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      if (dates.get(id) !== before.get(id)) continue;
+      const date = after.get(id);
+      if (date) dates.set(id, date);
+      else dates.delete(id);
+    }
+    for (const id of new Set([...move.before.notFor, ...move.after.notFor])) {
+      if (exclusions.has(id) !== move.before.notFor.includes(id)) continue;
+      if (move.after.notFor.includes(id)) exclusions.add(id);
+      else exclusions.delete(id);
+    }
+  }
+  for (const [paper, date] of Object.entries(changes.added ?? {})) {
+    if (date) dates.set(paper, date);
+    else dates.delete(paper);
+  }
+  for (const [paper, excluded] of changes.notFor ?? []) {
+    if (excluded) exclusions.add(paper);
+    else exclusions.delete(paper);
+  }
+  return { added: Object.fromEntries(dates), notFor: [...exclusions].slice(-exclusionLimit) };
+}
+
+function listRecord(names: readonly string[], records: NotesIndex['lists']) {
+  return names.map(name => records?.[name]).find(entry => entry && !entry.deleted);
+}
+
+export function localListAddedDate(names: readonly string[], paperId: string) {
+  const added = listRecord(names, storedLists())?.added;
+  const date = isRecord(added) && Object.hasOwn(added, paperId) ? added[paperId] : undefined;
+  return isDate(date) ? date : null;
 }
 
 export async function openListMetadata(
@@ -111,6 +162,79 @@ export async function openListMetadata(
   const currentEvidence = JSON.stringify(Object.fromEntries(evidence));
   if (beforeEvidence !== currentEvidence) writeStorage('local', evidenceKey, currentEvidence);
 
+  function mergedRecords(device = local, notes = encrypted) {
+    return mergeNotesIndex({ ...emptyIndex, ...(device && { lists: device }) },
+      { ...emptyIndex, ...(!notesSignal?.aborted && notes && { lists: notes }) }).lists;
+  }
+
+  function storedListData(name: string) {
+    const row = mergedRecords()?.[name];
+    if (row && !row.deleted) return listData(row);
+  }
+
+  function restorableList(name: string) {
+    const row = storedLists()?.[name];
+    const kept = row?.restore;
+    if (!row?.deleted || !isRecord(kept) || typeof kept.definition !== 'string'
+      || !Array.isArray(kept.ids) || !kept.ids.every((id): id is string => typeof id === 'string')) return;
+    const definition = lists[kept.definition];
+    if (!definition?.deleted || definition.name !== name || resolveListName(lists, name) !== null
+      || Object.values(lists).some(row => row.restores === kept.definition)) return;
+    return { definition: kept.definition, ids: kept.ids, ...listData(isRecord(kept.meta) ? kept.meta : undefined) };
+  }
+
+  async function saveIndex(editVault: NotesVault | undefined, changes: (value: NotesIndex) => ListRows) {
+    if (!editVault || !notesSignal) return;
+    notesSignal.throwIfAborted();
+    await withStorageLock('scholar_notes:push', { signal: notesSignal }, async () => {
+      const db = await openDatabase('scholar_notes', notesSignal);
+      try {
+        for (;;) {
+          const { stored, value, base } = await readIndex(db, editVault.key);
+          const { lists: merged } = mergeNotesIndex(value, { ...emptyIndex, lists: changes(value) });
+          const env = await encryptJson(editVault.key, { ...value, lists: merged });
+          const changed = await databaseTransaction(db, ['files'], 'readwrite', tx => {
+            const store = tx.objectStore('files');
+            const read = store.get(index);
+            const result = { result: false };
+            read.onsuccess = () => {
+              // Encryption can yield to an independent note save.
+              const latest: unknown = read.result;
+              if (JSON.stringify(latest) !== JSON.stringify(stored)) return;
+              store.put({ env, base, dirty: true, sha: null }, index);
+              result.result = true;
+            };
+            return result;
+          }, notesSignal);
+          if (changed) {
+            encrypted = merged;
+            break;
+          }
+        }
+      } finally {
+        db.close();
+      }
+    });
+    await session.flushNotes(editVault);
+    notesSignal.throwIfAborted();
+  }
+
+  async function recordListDeletion(name: string, id: string, ids: readonly string[], data: ListData | undefined, undone: boolean) {
+    const editVault = notesSignal?.aborted ? undefined : vault;
+    return withStorageLock(metaKey, { signal }, async () => {
+      const definition = lists[id];
+      if (!definition?.deleted || definition.name !== name || resolveListName(lists, name) !== null) return;
+      const tombstone = { deleted: true, at: new Date().toISOString() };
+      const { created, interest, interests } = definition;
+      const meta = { added: data?.added ?? {}, notFor: data?.notFor ?? [], ...interestFields(interest, interests) };
+      local = { ...storedLists(), [name]: {
+        ...tombstone, restore: { ids, meta, definition: id, created, interest, tab: false, undone },
+      } };
+      writeStorage('local', metaKey, local);
+      await saveIndex(editVault, () => ({ [name]: tombstone }));
+    });
+  }
+
   function listMetadata(input: string, id?: string) {
     signal.throwIfAborted();
     const name = input === readingList ? toRead : input;
@@ -121,9 +245,8 @@ export async function openListMetadata(
     const [definitionId, definition] = id && id !== 'to-read' ? [id, lists[id]] : definitionFor(lists, canonical) ?? [];
     const names = definition?.names ?? [canonical];
     const dates = names.flatMap(alias => members.get(alias) ?? []).sort();
-    const records = mergeNotesIndex({ ...emptyIndex, ...(local && { lists: local }) },
-      { ...emptyIndex, ...(!notesSignal?.aborted && encrypted && { lists: encrypted }) }).lists;
-    const row = [canonical, ...names].map(alias => records?.[alias]).find(entry => entry && !entry.deleted);
+    const records = mergedRecords();
+    const row = listRecord([canonical, ...names], records);
     const status = evidence.get(canonical);
     if (canonical !== toRead && !definition && (isRecord(status) && status.gone === true || !row && !members.has(canonical))) return null;
     const interest = definition ? definition.interest : typeof row?.interest === 'string' ? row.interest : null;
@@ -135,9 +258,7 @@ export async function openListMetadata(
       name: canonical, label: canonical === toRead ? readingList : canonical, names: [...names],
       created, updated: definition?.at ?? row?.at ?? row?.created ?? dates.at(-1) ?? created,
       interest, interests,
-      added: Object.fromEntries(Object.entries(isRecord(row?.added) ? row.added : {}).flatMap(([paper, date]) =>
-        isDate(date) ? [[paper, date] as const] : [])),
-      notFor: (Array.isArray(row?.notFor) ? row.notFor : []).filter((value): value is string => typeof value === 'string'),
+      ...listData(row),
     };
   }
 
@@ -147,8 +268,7 @@ export async function openListMetadata(
     const { id, name } = list;
     const at = new Date().toISOString();
     const selected = changes.interests && [...changes.interests];
-    const added = Object.entries(changes.added ?? {});
-    const notFor = [...changes.notFor ?? []];
+    const move = changes.move;
     return withStorageLock(metaKey, { signal }, async () => {
       local = storedLists();
       const captured = listMetadata(name, id ?? undefined);
@@ -158,22 +278,12 @@ export async function openListMetadata(
       const choices = selected ?? (baseline ? baseline.interests : captured.interests.length ? captured.interests : undefined);
       const choice = interestFields(selected ? selected[0] ?? null : captured.interest, choices);
       const created = captured.created || at;
-      const dates = new Map(Object.entries(captured.added));
-      for (const [paper, date] of added) {
-        if (!date) dates.delete(paper);
-        else dates.set(paper, date);
-      }
-      const exclusions = new Set(captured.notFor);
-      for (const [paper, excluded] of notFor) {
-        if (excluded) exclusions.add(paper);
-        else exclusions.delete(paper);
-      }
-      let row = {
-        ...local?.[captured.name], ...choice, created, at, deleted: false,
-        added: Object.fromEntries(dates), notFor: [...exclusions].slice(-exclusionLimit),
-      };
       const previous = local;
-      local = { ...local, [captured.name]: row };
+      const data = editListData(captured, changes);
+      let row: ListRows[string] & ReturnType<typeof interestFields> = { ...local?.[captured.name], ...choice, created, at, deleted: false, ...data };
+      delete row.restore;
+      const oldName = move && move.from !== captured.name ? { [move.from]: { deleted: true, at } } : {};
+      local = { ...local, ...oldName, [captured.name]: row };
       writeStorage('local', metaKey, local);
 
       let savedName = captured.name;
@@ -218,44 +328,22 @@ export async function openListMetadata(
         }
       }
 
-      if (editVault && notesSignal) {
-        notesSignal.throwIfAborted();
-        await withStorageLock('scholar_notes:push', { signal: notesSignal }, async () => {
-          const db = await openDatabase('scholar_notes', notesSignal);
-          try {
-            for (;;) {
-              const { stored, value, base } = await readIndex(db, editVault.key);
-              const prior = value.lists && Object.hasOwn(value.lists, savedName) ? value.lists[savedName] : undefined;
-              const { lists: merged } = mergeNotesIndex(value, { ...emptyIndex, lists: { [savedName]: { ...prior, ...row } } });
-              const env = await encryptJson(editVault.key, { ...value, lists: merged });
-              const changed = await databaseTransaction(db, ['files'], 'readwrite', tx => {
-                const store = tx.objectStore('files');
-                const read = store.get(index);
-                const result = { result: false };
-                read.onsuccess = () => {
-                  const latest: unknown = read.result;
-                  // Encryption is asynchronous, so a note save may have replaced the cached index.
-                  if (JSON.stringify(latest) !== JSON.stringify(stored)) return;
-                  store.put({ env, base, dirty: true, sha: null }, index);
-                  result.result = true;
-                };
-                return result;
-              }, notesSignal);
-              if (changed) {
-                encrypted = merged;
-                break;
-              }
-            }
-          } finally {
-            db.close();
-          }
-        });
-        await session.flushNotes(editVault);
-        notesSignal.throwIfAborted();
-      }
+      await saveIndex(editVault, value => {
+        const prior = value.lists && Object.hasOwn(value.lists, savedName) ? value.lists[savedName] : undefined;
+        if (move) {
+          const latest = listRecord([savedName, ...captured.names], mergedRecords(previous, value.lists ?? {}));
+          const data = editListData(listData(latest), changes);
+          row = { ...row, ...data };
+          local = { ...local, [savedName]: row };
+          writeStorage('local', metaKey, local);
+        }
+        const next: ListRows[string] = { ...prior, ...row };
+        delete next.restore;
+        return { ...oldName, [savedName]: next };
+      });
       return listMetadata(savedName, savedId ?? undefined);
     });
   }
 
-  return { listMetadata, updateListMetadata };
+  return { listMetadata, updateListMetadata, storedListData, recordListDeletion, restorableList };
 }

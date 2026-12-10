@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadCatalog } from '../../src/data/catalog';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { openFixtureLibrary } from '../../src/data/library';
+import { openListMetadata } from '../../src/data/list-metadata';
 import { createPaperActions, writePaperEdit, type CapturedPaperEdit } from '../../src/data/paper-actions';
 import { writePinned } from '../../src/data/pinned-write';
 
@@ -11,6 +12,13 @@ const date = '2026-01-01T00:00:00.000Z';
 const list = (name: string, deleted = false) => ({ name, names: [name], created: date, at: date, interest: null, deleted });
 const lists = (a = list('A')) => JSON.stringify({ schema: 1, lists: { a, b: list('B') } });
 const canonicalInterest = (name: string) => name === 'Old robots' ? 'Robots' : name;
+
+beforeEach(() => {
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) });
+  vi.stubGlobal('navigator', { locks: { request: (_name: string, _options: LockOptions, work: () => unknown) => work() } });
+});
+afterEach(() => vi.unstubAllGlobals());
 
 function setup(owner = '') {
   const git = fixtureGit({
@@ -99,21 +107,67 @@ describe('fixture paper actions', () => {
     expect((await view()).paper.is_read).toBe(value);
   });
 
-  it('undoes adding to A by operation ID and keeps the later addition to B', async () => {
-    const { actions, view, flush } = setup();
+  it('lists-save-membership Undo A keeps the other client’s Save to B', async () => {
+    const { actions, view, flush, compete } = setup();
     const first = await view();
     const id = actions.begin(first, { kind: 'save', listId: 'a' })?.commit(first);
     if (!id) throw new Error('Missing add operation');
     await flush();
     const second = await view();
     expect(second.paper.user_lists).toBe('A');
-    actions.begin(second, { kind: 'save', listId: 'b' })?.commit(second);
-    await flush();
+    await compete('papers_state.csv', state + 'one,,,A|B,,,,,,,,,\n');
     const after = await view();
     expect(after.paper.user_lists).toBe('A|B');
     expect(actions.undo(id, after)).toBe(true);
     await flush();
     expect((await view()).paper.user_lists).toBe('B');
+  });
+
+  it('lists-save-membership invalidates a receipt after observing a remove and re-add', async () => {
+    const { actions, view, flush, compete } = setup();
+    const first = await view();
+    const id = actions.begin(first, { kind: 'save', listId: 'a' })?.commit(first);
+    if (!id) throw new Error('Missing add operation');
+    await flush();
+    await compete('papers_state.csv', state);
+    actions.observe(await view());
+    await compete('papers_state.csv', state + 'one,,,A,,,,,,,,,\n');
+    expect(actions.undo(id, await view())).toBe(false);
+  });
+
+  it('lists-save-membership Undo of a removal restores the first-add date', async () => {
+    const { actions, view, flush, session } = setup('one,,,A,,,,,,,,,\n');
+    const metadata = await openListMetadata(session, await loadCatalog(session));
+    const list = metadata.listMetadata('A', 'a');
+    if (!list) throw new Error('Missing list');
+    await metadata.updateListMetadata(list, { added: { one: date } });
+    const first = await view();
+    const id = actions.begin(first, { kind: 'save', listId: 'a' })?.commit(first);
+    if (!id) throw new Error('Missing removal operation');
+    await flush();
+    const removed = await openListMetadata(session, await loadCatalog(session));
+    expect(removed.listMetadata('A', 'a')?.added).toEqual({});
+    expect(actions.undo(id, await view())).toBe(true);
+    await flush();
+    const restored = await openListMetadata(session, await loadCatalog(session));
+    expect(restored.listMetadata('A', 'a')?.added).toEqual({ one: date });
+  });
+
+  it('keeps the first-add date when Undo is queued before a removal flushes', async () => {
+    const { actions, view, flush, session } = setup('one,,,A,,,,,,,,,\n');
+    const metadata = await openListMetadata(session, await loadCatalog(session));
+    const list = metadata.listMetadata('A', 'a');
+    if (!list) throw new Error('Missing list');
+    await metadata.updateListMetadata(list, { added: { one: date } });
+    const first = await view();
+    const id = actions.begin(first, { kind: 'save', listId: 'a' })?.commit(first);
+    if (!id) throw new Error('Missing removal operation');
+    const optimistic = { ...first.paper, user_lists: '' };
+    expect(actions.undo(id, { ...first, paper: optimistic, papers: [optimistic] })).toBe(true);
+    await flush();
+    await flush();
+    const restored = await openListMetadata(session, await loadCatalog(session));
+    expect(restored.listMetadata('A', 'a')?.added).toEqual({ one: date });
   });
 
   it('toggles membership off in To read', async () => {
@@ -147,6 +201,7 @@ describe('fixture paper actions', () => {
     if (!id || !listId) throw new Error('Missing list creation');
     await flush();
     const created = await view();
+    expect(listId).toMatch(/^list-[\da-f-]{36}$/);
     expect(created.lists[listId]?.name).toBe('Reading group');
     expect(created.paper.user_lists).toBe('Reading group');
     expect(actions.undo(id, created)).toBe(true);
