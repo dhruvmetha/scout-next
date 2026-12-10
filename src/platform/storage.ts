@@ -115,7 +115,7 @@ const jsonLocal: Readonly<Record<string, Check>> = {
       || (value.mode === 'range' && year(value.from) && year(value.to)))),
   })),
   scholar_reader_pos_v1: mapOf(count),
-  scholar_reading_v1: mapOf(fields({ pos: number, pages: number, at: stamp, dev: string, done: optional(boolean) })),
+  scholar_reading_v1: record,
   scholar_recent_reads: (value) => Array.isArray(value) && value.length <= 60 && value.every(fields({ id: string, t: count })),
   scholar_pencil_v1: fields({ mode: oneOf('read', 'hl', 'write'), hl: nullable(oneOf(...highlightColors, 'note')),
     color: penColor, size: oneOf('fine', 'medium', 'bold') }),

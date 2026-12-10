@@ -161,12 +161,14 @@ test('preserves a competing index-only edit to another paper', async () => {
   const theirs = { g: 1, updated: at };
   await dirty(index, counts({ 'synthetic-001': mine }));
   let raced = false;
-  await run(async (route) => {
+  const remoteReading = { 'synthetic-002': { pos: 7, pages: 9, at, dev: 'iPad' } };
+  const acknowledged = await run(async (route) => {
     if (route !== '/contents/' + folder + index || raced) return;
     raced = true;
-    await compete(index, JSON.stringify(await encryptJson(key, counts({ 'synthetic-002': theirs }))));
+    await compete(index, JSON.stringify(await encryptJson(key, { ...counts({ 'synthetic-002': theirs }), reading: remoteReading })));
   });
-  expect(await read(index)).toMatchObject({ papers: { 'synthetic-001': mine, 'synthetic-002': theirs } });
+  expect(acknowledged).toMatchObject({ papers: { 'synthetic-001': mine, 'synthetic-002': theirs }, reading: remoteReading });
+  expect(await read(index)).toEqual(acknowledged);
 });
 
 test('stops after four conflicts and retries the pending note after 30 seconds', async () => {

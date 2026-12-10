@@ -49,7 +49,7 @@ async function snapshot(db: IDBDatabase, signal: AbortSignal) {
   return rows;
 }
 
-export async function flushNotes(session: NotesSession): Promise<void> {
+export async function flushNotes(session: NotesSession): Promise<NotesIndex | undefined> {
   const { key, generation, target } = session;
   const salt = session.meta.salt;
   const signal = AbortSignal.any([session.signal, generation.signal]);
@@ -61,7 +61,7 @@ export async function flushNotes(session: NotesSession): Promise<void> {
     return response;
   };
 
-  await withStorageLock('scholar_notes:push', { signal }, async () => {
+  return withStorageLock('scholar_notes:push', { signal }, async () => {
     clearTimeout(retryTimers.get(generation));
     retryTimers.delete(generation);
     const notes = await openDatabase('scholar_notes', signal);
@@ -75,6 +75,7 @@ export async function flushNotes(session: NotesSession): Promise<void> {
         const dirtyIndex = papers.get(index);
         if (!dirtyPapers.length && !dirtyStates.length && !dirtyIndex?.dirty) return;
 
+        let indexToSend: NotesIndex | undefined;
         await writePinned({
           target, signal, maxAttempts: 4, message: 'Update encrypted notes',
           checkOwnership: () => { signal.throwIfAborted(); },
@@ -142,6 +143,7 @@ export async function flushNotes(session: NotesSession): Promise<void> {
             }
 
             if (notesIndex) await send(index, notesIndex);
+            indexToSend = notesIndex;
             return files;
           },
           async confirms(read, files) {
@@ -181,6 +183,7 @@ export async function flushNotes(session: NotesSession): Promise<void> {
             }
           },
         }, request);
+        return indexToSend;
       } finally {
         uploads.close();
       }

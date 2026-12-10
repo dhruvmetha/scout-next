@@ -66,7 +66,7 @@ const isPage = (value: unknown): value is number => isCount(value) && value >= 1
 const isColorName = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value) && !Object.hasOwn(Object.prototype, value);
 const isItemId = (value: unknown): value is string => isColorName(value) && value !== 'new' && value !== 'panel';
-const isPaperId = (value: unknown): value is string =>
+export const isPaperId = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(value)
   && !value.includes('..') && !Object.hasOwn(Object.prototype, value);
 const isStringOrNull = (value: unknown) => value === null || typeof value === 'string';
@@ -218,15 +218,17 @@ export function indexCounts(notes: PaperNotes) {
   };
 }
 
+export function isReadingEntry(row: unknown): row is Reading {
+  return isRecord(row) && optional(row.at, isString) && optional(row.dev, isString) && optional(row.done, isFlag)
+    && optional(row.pages, isCount) && (row.pos === undefined || isFiniteNumber(row.pos) && row.pos >= 1);
+}
+
 export function readNotesIndex(value: unknown): NotesIndex {
   if (!isRecord(value) || value.v !== 1 || !optional(value.colorsUpdated, isString)
     || !isMapOf(value.papers, isPaperId, (row): row is Counts =>
       isRecord(row) && optional(row.updated, isString) && ['h', 'c', 'g', 'd'].every(key => optional(row[key], isCount)))
     || !optional(value.colors, (colors): colors is Record<string, string> => isMapOf(colors, isColorName, isString))
-    || !optional(value.reading, (reading): reading is Record<string, Reading> =>
-      isMapOf(reading, isPaperId, (row): row is Reading =>
-        isRecord(row) && optional(row.at, isString) && optional(row.dev, isString) && optional(row.done, isFlag)
-        && optional(row.pages, isCount) && (row.pos === undefined || isFiniteNumber(row.pos) && row.pos >= 1)))
+    || !optional(value.reading, (reading): reading is Record<string, Reading> => isMapOf(reading, isPaperId, isReadingEntry))
     || !optional(value.lists, (lists): lists is Record<string, ListMetadata> =>
       isMapOf(lists, name => name !== '', (row): row is ListMetadata =>
         isRecord(row) && optional(row.created, isString) && optional(row.at, isString) && optional(row.deleted, isFlag)))
@@ -244,15 +246,15 @@ export function readNotesIndex(value: unknown): NotesIndex {
   };
 }
 
-function mergeTimedRows<T extends { at?: string; updated?: string }>(
+export function mergeTimedRows<T extends { at?: string; updated?: string }>(
   first: Record<string, T> | undefined, second: Record<string, T> | undefined, clock: 'at' | 'updated',
 ): Record<string, T> {
-  const rows = { ...first };
+  const rows = new Map(Object.entries(first ?? {}));
   for (const [name, row] of Object.entries(second ?? {})) {
-    const prior = rows[name];
-    if (!prior || (row[clock] ?? '') > (prior[clock] ?? '')) rows[name] = row;
+    const prior = rows.get(name);
+    if (!prior || (row[clock] ?? '') > (prior[clock] ?? '')) rows.set(name, row);
   }
-  return rows;
+  return Object.fromEntries(rows);
 }
 
 export function mergeNotesIndex(first: NotesIndex, second: NotesIndex): NotesIndex {
