@@ -45,3 +45,17 @@
   color: var(--color-text-secondary);
   font: var(--type-footnote-weight) var(--type-footnote-size)/var(--type-footnote-line) var(--type-font-family);
 }
+
+.authors strong {
+  color: var(--color-text-primary);
+}
+
+.overview mark {
+  background: var(--color-selected);
+  color: var(--color-text-primary);
+}
+
+.newBadge {
+  color: var(--color-accent);
+  font: var(--type-caption-2-weight) var(--type-caption-2-size)/var(--type-caption-2-line) var(--type-font-family);
+}

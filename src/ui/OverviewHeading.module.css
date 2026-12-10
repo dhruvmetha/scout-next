@@ -1,0 +1,49 @@
+.heading,
+.facts,
+.loadingShape {
+  max-inline-size: var(--size-reading);
+  overflow-wrap: anywhere;
+}
+
+.heading :is(h1, p),
+.facts,
+.facts dd {
+  margin: var(--space-0);
+}
+
+.takeaway,
+.wideTakeaway {
+  font: var(--type-title-2-weight) var(--type-title-2-size)/var(--type-title-2-line) var(--type-font-family);
+  letter-spacing: var(--type-title-2-tracking);
+}
+
+.wideTakeaway {
+  font-size: var(--type-title-1-size);
+}
+
+.title {
+  font: var(--component-overview-title-weight) var(--component-overview-title-size)/var(--component-overview-title-line) var(--type-font-family);
+}
+
+.authors,
+.facts {
+  color: var(--color-text-secondary);
+  font: var(--type-footnote-weight) var(--type-footnote-size)/var(--type-footnote-line) var(--type-font-family);
+}
+
+:is(.authors, .facts) a {
+  color: var(--color-accent);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.facts dt {
+  font-weight: var(--type-caption-weight);
+}
+
+.loadingShape > * {
+  visibility: hidden;
+}

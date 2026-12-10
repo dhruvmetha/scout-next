@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { INITIAL_VIEWPORTS } from 'storybook/viewport';
 import { ActionRow } from '../../src/ui/ActionRow';
 import { IconButton } from '../../src/ui/IconButton';
+import { SavePicker } from '../../src/ui/SavePicker';
 
 const meta = {
   title: 'ActionRow',
@@ -63,9 +64,63 @@ export const Saved: Story = {
 
 export const MarkedRead: Story = {
   args: { read: true },
-  play: async ({ canvasElement }) => {
-    const markRead = within(canvasElement).getByRole('button', { name: 'Mark read' });
-    await expect(markRead).toHaveAttribute('aria-pressed', 'true');
+  play: async ({ args, canvasElement, userEvent }) => {
+    const markUnread = within(canvasElement).getByRole('button', { name: 'Mark unread', pressed: true });
+    await userEvent.click(markUnread);
+    await expect(args.onMarkRead.mock.calls).toEqual([['sample-paper']]);
+  },
+};
+
+export const Passed: Story = {
+  args: { passed: true },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const passed = within(canvasElement).getByRole('button', { name: 'Passed', pressed: true });
+    await userEvent.click(passed);
+    await expect(args.onPass.mock.calls).toEqual([['sample-paper']]);
+  },
+};
+
+export const IneligiblePass: Story = {
+  args: { canPass: false, saved: true },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const pass = within(canvasElement).getByRole('button', { name: 'Pass' });
+    await expect(pass).toBeDisabled();
+    await userEvent.click(pass);
+    await expect(args.onPass).not.toHaveBeenCalled();
+  },
+};
+
+const onPickerOpenChange = fn();
+
+export const SaveWithPicker: Story = {
+  globals: { viewport: { value: 'iphone12', isRotated: false } },
+  parameters: { viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
+  render: function Render(args) {
+    const [open, setOpen] = useState(false);
+    return <ActionRow {...args} renderSaveTrigger={(trigger) => (
+      <SavePicker
+        trigger={trigger}
+        open={open}
+        onOpenChange={(next) => { setOpen(next); onPickerOpenChange(next); }}
+        paperId={args.paperId}
+        readingList={{ id: 'reading-list', member: false }}
+        personalLists={[]}
+        onToggle={fn()}
+        onCreate={fn()}
+      />
+    )} />;
+  },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const save = canvas.getByRole('button', { name: 'Save' });
+    await userEvent.click(save);
+    await expect(await body.findByRole('dialog', { name: 'Save to' })).toBeVisible();
+    await expect(body.getAllByRole('dialog')).toHaveLength(1);
+    await expect(onPickerOpenChange.mock.calls).toEqual([[true]]);
+    await expect(args.onSave.mock.calls).toEqual([['sample-paper']]);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(save).toHaveFocus());
   },
 };
 
