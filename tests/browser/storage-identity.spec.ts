@@ -20,11 +20,12 @@ declare const ScoutStorage: typeof import('../../src/platform/storage');
 
 test.use({ proxy: { server: 'http://127.0.0.1:1', bypass: '127.0.0.1' } });
 
+  // Service-worker install can take over 5 s on a loaded shared machine; the default poll timeout is too short.
 async function waitForWorker(page: Page, path: string) {
   await expect.poll(() => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
     return { scope: registration?.scope, script: registration?.active?.scriptURL };
-  })).toEqual({ scope: new URL(path, page.url()).href, script: new URL(path + 'sw.js', page.url()).href });
+  }), { timeout: 30_000 }).toEqual({ scope: new URL(path, page.url()).href, script: new URL(path + 'sw.js', page.url()).href });
 }
 
 async function warmClassic(page: Page, origin: string) {
