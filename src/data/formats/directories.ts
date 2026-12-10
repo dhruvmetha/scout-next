@@ -3,9 +3,8 @@ import { readDelimited } from './delimited';
 type Row = Readonly<Record<string, string>>;
 type Table = { header: readonly string[]; rows: readonly Row[] };
 
-const interestsFile = 'interests_database.csv';
 const peopleFile = 'people_database.csv';
-const interestsLimit = 2 * 1024 * 1024;
+const directoryLimit = 2 * 1024 * 1024;
 const peopleLimit = 256 * 1024;
 const peopleHeader = [
   'person_key', 'display_name', 'status', 'aliases', 'openalex_ids', 'discovered_from',
@@ -31,12 +30,20 @@ function writeTable(header: readonly string[], rows: readonly Row[], limit: numb
   return bytes;
 }
 
-export function readInterests(bytes: Uint8Array): Table {
-  const { header, rows } = readDelimited(bytes, interestsFile, interestsLimit);
-  if (!header.includes('interest_name') || !header.includes('status')) {
-    throw new Error(`${interestsFile} is missing a required column.`);
+function readNamedDirectory(bytes: Uint8Array, file: string, key: string, delimiter: ',' | '|'): Table {
+  const { header, rows } = readDelimited(bytes, file, directoryLimit, delimiter);
+  if (!header.includes(key) || !header.includes('status')) {
+    throw new Error(`${file} is missing a required column.`);
   }
-  return { header, rows: rows.filter(row => cell(row, 'interest_name').trim()) };
+  return { header, rows: rows.filter(row => cell(row, key).trim()) };
+}
+
+export function readInterests(bytes: Uint8Array): Table {
+  return readNamedDirectory(bytes, 'interests_database.csv', 'interest_name', ',');
+}
+
+export function readGroups(bytes: Uint8Array): Table {
+  return readNamedDirectory(bytes, 'groups_database.csv', 'group_name', '|');
 }
 
 export function interestNames(rows: readonly Row[]) {
@@ -148,7 +155,7 @@ export function mergeInterests(input: Uint8Array | Table, edits: readonly Intere
   }
   const final = [...merged.values(), ...added];
   interestNames(final);
-  const bytes = writeTable(header, final, interestsLimit);
+  const bytes = writeTable(header, final, directoryLimit);
   return input instanceof Uint8Array ? bytes : {
     bytes, rows: final, inverse, changed: inverse.length > 0 || final.length !== rows.length,
   };

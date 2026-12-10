@@ -7,13 +7,14 @@ function isStrength(value: string | undefined): value is Strength {
   return value === 'about' || value === 'partly' || value === 'touches';
 }
 
-function canonicalInterest(name: string, interests: Catalog['interests']) {
-  if (interests.some(row => row.interest_name?.trim() === name)) return name;
+export function canonicalInterest(value: string, interests: Catalog['interests']) {
+  const name = value.trim();
+  if (!name || interests.some(row => row.interest_name?.trim() === name)) return name;
   let folded: string | undefined;
   for (const row of interests) {
     const current = row.interest_name?.trim();
     if (!current) continue;
-    for (const alias of (row.aliases ?? '').split('|').map(value => value.trim())) {
+    for (const alias of (row.aliases ?? '').split('|').map(value => value.trim()).filter(Boolean)) {
       if (alias === name) return current;
       if (!folded && alias.toLowerCase() === name.toLowerCase()) folded = current;
     }
@@ -105,7 +106,7 @@ export function interestStrengthRank(paper: Paper, catalog: Catalog, selectedInt
   const { matches, strengths } = strengthView(paper, catalog);
   let strongest = 0;
   for (const id of selectedInterestIds) {
-    const name = canonicalInterest(id.trim(), catalog.interests);
+    const name = canonicalInterest(id, catalog.interests);
     if (matches.includes(name)) strongest = Math.max(strongest, strengthValues[strengths.get(name) ?? 'partly']);
   }
   return strongest;
@@ -147,24 +148,28 @@ function daySpan(year: number, month: number, day: number) {
   return { first: at, last: at, at };
 }
 
-export function releaseDay(paper: Paper) {
-  const discovery = paper.date_found?.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  const y = Number(discovery?.[1]), m = Number(discovery?.[2]), d = Number(discovery?.[3]);
-  const found = m >= 1 && m <= 12 && d >= 1 && d <= monthDays(y, m) ? dayNumber(y, m, d) : null;
-  const spans = [];
-  const publication = (paper.publishing_date ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+export function publicationParts(value: string | undefined) {
+  const publication = (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   for (const format of publicationFormats) {
     const parts = publication.match(format)?.groups;
     if (!parts) continue;
     const year = Number(parts.year);
     const month = parts.monthName ? months.indexOf(parts.monthName) + 1 : Number(parts.month ?? 0);
     if (parts.monthName && !month) continue;
-    if (year >= 1900 && year <= 2100 && month <= 12) {
-      const day = Number(parts.day);
-      spans.push(daySpan(year, month, day >= 1 && day <= monthDays(year, month) ? day : 0));
-    }
-    break;
+    if (year < 1900 || year > 2100 || month > 12) return null;
+    const day = Number(parts.day);
+    return { year, month, day: month && day >= 1 && day <= monthDays(year, month) ? day : 0 };
   }
+  return null;
+}
+
+export function releaseDay(paper: Paper) {
+  const discovery = paper.date_found?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const y = Number(discovery?.[1]), m = Number(discovery?.[2]), d = Number(discovery?.[3]);
+  const found = m >= 1 && m <= 12 && d >= 1 && d <= monthDays(y, m) ? dayNumber(y, m, d) : null;
+  const spans = [];
+  const publication = publicationParts(paper.publishing_date);
+  if (publication) spans.push(daySpan(publication.year, publication.month, publication.day));
   const arxiv = paperArxiv(paper);
   if (arxiv) spans.push(daySpan(arxiv.y, arxiv.m, 0));
   // A venue date set after discovery does not describe a release yet.

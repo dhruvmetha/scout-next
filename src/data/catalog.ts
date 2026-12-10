@@ -1,4 +1,4 @@
-import { readInterests, readPeople } from './formats/directories';
+import { readGroups, readInterests, readPeople } from './formats/directories';
 import { machineLanes, readListDefinitions, readingListsPath } from './formats/lists';
 import { readPaperPair } from './formats/papers';
 import { readTaste, type TasteFeedback } from './formats/worker-files';
@@ -12,6 +12,7 @@ export type Catalog = {
   interests: ReturnType<typeof readInterests>['rows'];
   people: ReturnType<typeof readPeople>['rows'];
   lists: ReturnType<typeof readListDefinitions>;
+  groups?: ReturnType<typeof readGroups>['rows'];
   taste?: NonNullable<Awaited<ReturnType<typeof readTaste>>>;
 };
 
@@ -20,13 +21,14 @@ export async function loadCatalog(
 ): Promise<Catalog> {
   const head = await reader.head();
   reader.signal.throwIfAborted();
-  const [metadata, state, interestsFile, peopleFile, listsFile, tasteFile] = await Promise.all([
+  const [metadata, state, interestsFile, peopleFile, listsFile, tasteFile, groupsFile] = await Promise.all([
     reader.readAt(head, 'papers_database.csv'),
     reader.readAt(head, 'papers_state.csv'),
     reader.readAt(head, 'interests_database.csv'),
     reader.readAt(head, 'people_database.csv'),
     reader.readAt(head, readingListsPath),
     reader.readAt(head, 'taste.json'),
+    reader.readAt(head, 'groups_database.csv'),
   ]);
   reader.signal.throwIfAborted();
   if (!metadata || !interestsFile) throw new Error('Required paper or interest metadata is missing');
@@ -35,7 +37,7 @@ export async function loadCatalog(
   const { rows: interests } = readInterests(interestsFile.bytes);
   const { rows: people } = readPeople(peopleFile?.bytes ?? null);
   const lists = readListDefinitions(listsFile?.text ?? null);
-  const catalog = { head, papers, interests, people, lists };
+  const catalog = { head, papers, interests, people, lists, ...(groupsFile && { groups: readGroups(groupsFile.bytes).rows }) };
   if (!tasteFile) return catalog;
 
   const feedback: TasteFeedback[] = [];

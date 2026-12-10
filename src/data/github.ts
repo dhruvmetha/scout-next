@@ -37,7 +37,7 @@ export function isMediaPaperId(value: string): boolean {
 
 const MiB = 1024 * 1024;
 const fileCaps = new Map([
-  ['papers_database.csv', 16 * MiB], ['interests_database.csv', 2 * MiB],
+  ['papers_database.csv', 16 * MiB], ['interests_database.csv', 2 * MiB], ['groups_database.csv', 2 * MiB],
   ['papers_state.csv', 4 * MiB], ['people_database.csv', 256 * 1024], ['reading_lists.json', 512 * 1024],
   ['daily/current.json', MiB], ['daily_handled.json', 4 * MiB],
   ['briefs/_index.json', 2 * MiB], ['taste.json', 4 * MiB], ['activity.json', 64 * 1024],

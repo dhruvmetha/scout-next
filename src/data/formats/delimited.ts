@@ -1,4 +1,4 @@
-export function readDelimited(bytes: Uint8Array, file: string, limit: number) {
+export function readDelimited(bytes: Uint8Array, file: string, limit: number, delimiter: ',' | '|' = ',') {
   if (bytes.length > limit) throw new Error(file + ' exceeds its size limit.');
 
   let text: string;
@@ -10,7 +10,7 @@ export function readDelimited(bytes: Uint8Array, file: string, limit: number) {
   if (text.includes('\0')) throw new Error(file + ' contains NUL.');
 
   const records: string[][] = [];
-  const boundary = /[",\r\n]/g;
+  const boundary = delimiter === '|' ? /["|\r\n]/g : /[",\r\n]/g;
   for (let index = 0; index < text.length;) {
     if (text[index] === '\r' && text[index + 1] === '\n') index++;
     if (text[index] === '\n') {
@@ -38,7 +38,7 @@ export function readDelimited(bytes: Uint8Array, file: string, limit: number) {
         index = boundary.exec(text)?.index ?? text.length;
         cells.push(text.slice(start, index));
       }
-      if (text[index] !== ',') break;
+      if (text[index] !== delimiter) break;
       index++;
     }
     records.push(cells);

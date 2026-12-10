@@ -165,7 +165,7 @@ it('reads the complete catalog at one head even after the fixture branch advance
   const urls = reads.mock.calls.map(([url]) => url);
   expect(urls.filter(url => url.endsWith('/git/ref/heads/main'))).toHaveLength(1);
   expect(urls.filter(url => url.includes('/contents/')).sort()).toEqual(
-    [...Object.keys(files), peoplePath, listPath, tastePath].sort().map(path => `${base}/contents/${path}?ref=${catalog.head}`),
+    [...Object.keys(files), 'groups_database.csv', peoplePath, listPath, tastePath].sort().map(path => `${base}/contents/${path}?ref=${catalog.head}`),
   );
   expect(catalog).toMatchObject({
     papers: [{ id: 'garden-signals', title: 'Garden signals', is_starred: 'true' }],
@@ -177,6 +177,11 @@ it('reads the complete catalog at one head even after the fixture branch advance
 it('rejects missing layout-5 state', async () => {
   const incomplete = Object.fromEntries(Object.entries(files).filter(([path]) => path !== statePath));
   await expect(loadCatalog(openFixtureLibrary(fixtureGit(incomplete)))).rejects.toThrow(statePath);
+});
+
+it('rejects a groups file without its required columns', async () => {
+  const library = openFixtureLibrary(fixtureGit({ ...files, 'groups_database.csv': 'group_name|description\nModels|Sample\n' }));
+  await expect(loadCatalog(library)).rejects.toThrow('groups_database.csv is missing a required column.');
 });
 
 it.each(['{}', new Uint8Array([255])])('uses neutral ranking for a malformed taste snapshot (%j)', async (taste) => {
