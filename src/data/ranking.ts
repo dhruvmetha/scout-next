@@ -202,13 +202,13 @@ export function latestOrder(papers: readonly Paper[]) {
     .map(({ paper }) => paper);
 }
 
-export function recentlyAddedOrder(papers: readonly Paper[], catalog: Catalog, forYou: boolean) {
+export function recentlyAddedOrder(papers: readonly Paper[], catalog: Catalog, screen: 'foryou' | 'following' | 'search') {
   return papers.map(paper => ({
     paper,
     found: paper.date_found ?? '',
     release: releaseDay(paper) ?? noRelease,
-    arxiv: forYou ? arxivNumber(paper) : 0,
-    score: forYou ? paperScore(paper, catalog) : 0,
+    arxiv: screen === 'following' ? 0 : arxivNumber(paper),
+    score: screen === 'foryou' ? paperScore(paper, catalog) : 0,
   })).sort((a, b) => compareText(b.found, a.found) || b.release - a.release || b.arxiv - a.arxiv
     || b.score - a.score || compareText(a.paper.id, b.paper.id)).map(({ paper }) => paper);
 }

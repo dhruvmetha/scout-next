@@ -1,9 +1,9 @@
 import { readStorage, writeStorage } from '../platform/storage';
 import type { Catalog, Paper } from './catalog';
 import { machineLanes, resolveListName } from './formats/lists';
-import venues from './formats/venues.json';
 import { isRecord } from './json';
 import { releaseDay, strengthView } from './ranking';
+import { paperVenueName } from './venues';
 
 const sortKeys = {
   foryou: 'scholar_feed_sort_v1', following: 'scholar_following_sort_v1',
@@ -31,32 +31,9 @@ const toRead = 'To read';
 const readingListId = 'to-read';
 const currentYear = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric' });
 
-const venueRules = venues.map(([name, , kind, pattern, flags]) => {
-  if (name === undefined || pattern === undefined) throw new Error('Incomplete venue rule');
-  return { name, kind, match: new RegExp(pattern, flags) };
-});
 const interestCountCache = new WeakMap<Catalog, Map<string, number>>();
 
-function paperVenueName(raw: string) {
-  const findings = raw.match(/^(Findings of .+?)(?:\s+20\d{2})?$/i)?.[1];
-  if (findings) return findings.trim();
-  if (!raw || raw === 'not specified') return '';
-  if (/ph\.?\s?d|thesis|dissertation/i.test(raw)) return 'Theses';
-  const known = venueRules.find(venue => venue.match.test(raw));
-  if (/workshop/i.test(raw) && !/Algorithmic Foundations/i.test(raw)) {
-    const conference = venueRules.find(venue => venue.kind === 'conference' && venue.match.test(raw))?.name;
-    return conference ? `${conference} Workshops` : 'Other workshops';
-  }
-  if (/submitted|submission/i.test(raw)) return '';
-  if (known) return known.name;
-  if (/arxiv|engrxiv|hal|openreview|^preprint$/i.test(raw)) return '';
-  if (/^IEEE Transactions \(/i.test(raw)) return 'IEEE Transactions';
-  const cleaned = raw.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\b20\d{2}\b/g, '').replace(/\s+/g, ' ').trim();
-  const name = cleaned || raw;
-  return name === 'Unknown venue' ? '' : name;
-}
-
-function confirmedPicks(ids: readonly string[], catalog: Catalog) {
+export function confirmedPicks(ids: readonly string[], catalog: Catalog) {
   return [...new Set(ids.flatMap(id => {
     const name = id.trim();
     if (!name) return [];
@@ -81,7 +58,7 @@ function filterStateForMatch(draft: FiltersDraft, screen: FilterScreen, catalog:
 
 function matchSections(paper: Paper, draft: FiltersDraft, screen: FilterScreen, catalog: Catalog) {
   const rawVenue = paper.venue?.trim() ?? '';
-  const venueName = paperVenueName(rawVenue);
+  const venueName = paperVenueName(paper);
   const venueId = venueName || noVenue;
   const edition = venueName && rawVenue.match(/\b(20\d{2})\b/)?.[1];
   const day = edition ? null : releaseDay(paper);

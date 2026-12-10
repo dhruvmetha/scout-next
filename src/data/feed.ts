@@ -74,7 +74,7 @@ export function orderedFeedIds(
   selectedInterestIds: readonly string[], activeTaste: Catalog['taste'],
 ): string[] {
   if (sort === 'latest') return latestOrder(filteredPool).map(paper => paper.id);
-  if (sort === 'new') return recentlyAddedOrder(filteredPool, catalog, screen === 'foryou').map(paper => paper.id);
+  if (sort === 'new') return recentlyAddedOrder(filteredPool, catalog, screen).map(paper => paper.id);
 
   const taste = screen === 'foryou' && activeTaste === catalog.taste ? currentTaste(activeTaste) : undefined;
   const scale = taste && ((paper: Paper) => {
