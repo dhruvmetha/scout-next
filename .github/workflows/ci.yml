@@ -34,3 +34,7 @@ jobs:
           curl -fsSL https://registry.npmjs.org/papaparse/-/papaparse-5.4.1.tgz |
             tar -xzO package/papaparse.min.js > "$CLASSIC_PAPA"
           npm run test:e2e -- --reporter=list
+      - name: Test encrypted list metadata in both browsers
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: '0'
+        run: TMPDIR="$PWD/.tmp" npx vitest run --config vitest.screens.config.ts tests/data/list-metadata.test.ts

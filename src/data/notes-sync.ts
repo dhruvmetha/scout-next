@@ -22,7 +22,7 @@ const index = '_index.json';
 const vault = '_vault.json';
 const retryTimers = new WeakMap<AbortController, ReturnType<typeof setTimeout>>();
 
-function localFile(value: unknown): LocalFile {
+export function readLocalNotesFile(value: unknown): LocalFile {
   if (!isRecord(value) || !isRecord(value.env) || typeof value.env.iv !== 'string' ||
     typeof value.env.ct !== 'string' || typeof value.env.updated !== 'string' ||
     (value.base !== null && typeof value.base !== 'string') || typeof value.dirty !== 'boolean') {
@@ -40,7 +40,7 @@ async function snapshot(db: IDBDatabase, signal: AbortSignal) {
       if (!row) return;
       const value: unknown = row.value;
       if (typeof row.key === 'string' && row.key !== vault && isRecord(value) && (value.dirty === true || row.key === index)) {
-        rows.set(row.key, localFile(value));
+        rows.set(row.key, readLocalNotesFile(value));
       }
       row.continue();
     };
@@ -167,7 +167,7 @@ export async function flushNotes(session: NotesSession): Promise<void> {
                     const value: unknown = read.result;
                     if (value === undefined && sent) return;
                     if (value !== undefined) {
-                      const current = localFile(value);
+                      const current = readLocalNotesFile(value);
                       if (current.env.ct !== sent?.env.ct || current.env.iv !== sent.env.iv || current.env.updated !== sent.env.updated) {
                         if (current.dirty && isRecord(value)) store.put({ ...value, base: null }, name);
                         return;

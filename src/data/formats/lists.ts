@@ -24,7 +24,7 @@ function validName(name: unknown): name is string {
     && !machineLanes.includes(name);
 }
 
-function interestFields(interest: string | null, interests: readonly unknown[] | undefined) {
+export function interestFields(interest: string | null, interests: readonly unknown[] | undefined) {
   if (!interests) return { interest };
   return {
     interest,
