@@ -20,11 +20,19 @@ test('every public component and indexed story has screenshot coverage', () => {
   const images = new Set(files.filter((path) => path.endsWith('.png')));
   const failures = [];
 
-  const components = globSync('src/ui/*.tsx').flatMap((path) =>
-    Array.from(readFileSync(path, 'utf8').matchAll(/^export\s+function\s+([A-Z][\w$]*)/gm), ([, name]) => name));
-  for (const name of ['FocusRing', ...components]) {
-    if (!paths.has(`./tests/stories/${name}.stories.tsx`)) {
-      failures.push(`Missing story for ${name}`);
+  // The focus ring is CSS only, so it has a story without a component file.
+  if (!paths.has('./tests/stories/FocusRing.stories.tsx')) failures.push('Missing story file for the focus ring');
+  // One story file per component file; every exported component must appear in it.
+  for (const path of globSync('src/ui/*.tsx')) {
+    const story = `tests/stories/${path.slice('src/ui/'.length, -'.tsx'.length)}.stories.tsx`;
+    if (!paths.has(`./${story}`)) {
+      failures.push(`Missing story file ${story}`);
+      continue;
+    }
+    const source = readFileSync(path, 'utf8');
+    const used = readFileSync(story, 'utf8');
+    for (const [, name] of source.matchAll(/^export\s+function\s+([A-Z][\w$]*)/gm)) {
+      if (!new RegExp(`<${name}[\\s/>]`).test(used)) failures.push(`${story} never renders ${name}`);
     }
   }
   for (const path of expected) {
