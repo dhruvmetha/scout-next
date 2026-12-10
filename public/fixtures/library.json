@@ -1,0 +1,5 @@
+{
+  "papers_database.csv": "id,title,abstract,arxiv_id,doi,source_ref,machine_strengths,machine_topics,machine_pdf_url\ngarden-signals,Garden signals,Made-up abstract,,,,,,\n",
+  "papers_state.csv": "id,is_read,is_starred,user_lists,user_notes,theme_groups,is_hidden,pdf_url,match_strengths,topics_removed,pdf_removed,hide_reason,is_passed\n",
+  "interests_database.csv": "interest_name,status\nGardens,confirmed\n"
+}

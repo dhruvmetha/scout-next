@@ -1,26 +1,78 @@
-import { githubReader, type GitHubRequest } from './github';
+import { lockStorage, signOutStorage } from '../platform/database';
+import { isPreview } from '../platform/identity';
+import { fixtureGit } from './fixture-git';
+import { GitHubReadError, githubReader, type GitHubRequest } from './github';
+import { isRecord } from './json';
 import { flushNotes, type NotesVault } from './notes-sync';
 
 const repository = 'dhruvmetha/scholar-dashboard-data';
 const branch = 'main';
 let active: AbortController | undefined;
+let teardown = Promise.resolve();
 
-function openSession() {
-  active?.abort(new Error('Library session ended'));
-  active = new AbortController();
-  return active;
-}
+function openSession(inspectionKey?: string) {
+  const previous = active;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const ready = teardown;
+  active = controller;
+  previous?.abort(new Error('Library session ended'));
 
-export function openFixtureLibrary(fixtureGit: GitHubRequest) {
-  const target = { repo: 'example-owner/fixture-library', branch };
-  const { signal } = openSession();
+  async function run<T>(work: () => Promise<T>): Promise<T> {
+    await ready;
+    signal.throwIfAborted();
+    return work();
+  }
+
+  async function end(erase: typeof lockStorage, key?: string) {
+    if (active !== controller) return;
+    active = undefined;
+    const ending = teardown.then(() => erase(controller));
+    teardown = ending.catch(() => undefined);
+    try {
+      if (key) localStorage.removeItem(key);
+    } finally {
+      controller.abort(new Error('Library session ended'));
+      await ending;
+    }
+  }
+
   return {
-    ...githubReader(fixtureGit, target.repo, branch, signal),
-    flushNotes: (vault: NotesVault) => flushNotes({ ...vault, target, signal, request: fixtureGit }),
+    controller, run,
+    handle: { signal, lock: () => end(lockStorage), signOut: () => end(signOutStorage, inspectionKey) } as const,
   };
 }
 
-type Inspection = Pick<ReturnType<typeof githubReader>, 'head' | 'readAt'> & { signOut: () => void };
+export function openFixtureLibrary(transport?: GitHubRequest) {
+  const target = { repo: 'example-owner/fixture-library', branch };
+  const { handle, run } = openSession();
+  const { signal } = handle;
+  let seed: Promise<GitHubRequest> | undefined;
+  const send: GitHubRequest = transport ?? (async (url, init) => {
+    seed ??= fetch(`${import.meta.env.BASE_URL}fixtures/library.json`, { signal }).then(async response => {
+      if (!response.ok) throw new Error('Could not load the fixture library');
+      const files: unknown = await response.json();
+      const entries = isRecord(files) ? Object.entries(files) : null;
+      if (!entries?.every((entry): entry is [string, string] => typeof entry[1] === 'string')) {
+        throw new Error('Invalid fixture library');
+      }
+      return fixtureGit(Object.fromEntries(entries));
+    }).catch((error: unknown) => {
+      seed = undefined;
+      throw error;
+    });
+    const request = await seed;
+    signal.throwIfAborted();
+    return request(url, init);
+  });
+  return {
+    ...githubReader((url, init) => run(() => send(url, init)), target.repo, branch, signal),
+    ...handle,
+    flushNotes: (vault: NotesVault) => run(() => flushNotes({ ...vault, target, signal, request: send })),
+  } as const;
+}
+
+type Inspection = Pick<ReturnType<typeof githubReader>, 'head' | 'readAt'> & ReturnType<typeof openSession>['handle'];
 
 export function openInspection(
   token: string | undefined,
@@ -28,18 +80,39 @@ export function openInspection(
   send: GitHubRequest = fetch,
 ): Inspection {
   const key = storageName('inspection-token');
-  if (key !== 'sx-preview-inspection-token') throw new Error('Library inspection requires the preview identity');
-  const credential = token ?? localStorage.getItem(key);
-  if (!credential?.trim()) throw new Error('An inspection token is required');
-  if (token !== undefined) localStorage.setItem(key, credential);
+  if (!isPreview || key !== 'sx-preview-inspection-token') throw new Error('Library inspection requires the preview identity');
+  const credential = (token ?? localStorage.getItem(key))?.trim();
+  if (!credential) throw new Error('An inspection token is required');
 
-  const session = openSession();
-  return Object.assign(githubReader(send, repository, branch, session.signal, credential), {
-    signOut() {
-      if (active !== session) return;
-      session.abort(new Error('Library session ended'));
-      active = undefined;
-      localStorage.removeItem(key);
+  const { controller, handle, run } = openSession(key);
+  const reader = githubReader((url, init) => run(() => send(url, init)), repository, branch, handle.signal, credential);
+  let candidate = token !== undefined;
+  let verifiedHead: string | undefined;
+
+  function refuse(error: unknown): never {
+    if (error instanceof GitHubReadError && error.outcome === 'refused') controller.abort(error);
+    handle.signal.throwIfAborted();
+    throw error;
+  }
+
+  return {
+    ...reader,
+    ...handle,
+    async head() {
+      const head = await reader.head().catch(refuse);
+      handle.signal.throwIfAborted();
+      verifiedHead = head;
+      return head;
     },
-  });
+    async readAt(head, path) {
+      const validatesCandidate = path === 'papers_database.csv' && head === verifiedHead;
+      const file = await reader.readAt(head, path).catch(refuse);
+      handle.signal.throwIfAborted();
+      if (candidate && validatesCandidate && file) {
+        localStorage.setItem(key, credential);
+        candidate = false;
+      }
+      return file;
+    },
+  };
 }

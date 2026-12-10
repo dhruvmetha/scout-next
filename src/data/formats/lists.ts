@@ -15,11 +15,12 @@ type ListDefinitions = Record<string, ListDefinition>;
 type ListEdit = { was: ListDefinition | null; now: ListDefinition };
 
 export const readingListsPath = 'reading_lists.json';
+export const machineLanes: readonly string[] = ['Starting set', 'Near misses', 'Random picks'];
 const cap = 512 * 1024;
 
 function validName(name: unknown): name is string {
   return typeof name === 'string' && name.length > 0 && name.trim() === name && !name.includes('|')
-    && !['Starting set', 'Near misses', 'Random picks'].includes(name);
+    && !machineLanes.includes(name);
 }
 
 function interestFields(interest: string | null, interests: readonly unknown[] | undefined) {
