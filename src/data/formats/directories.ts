@@ -197,10 +197,15 @@ export function readPeople(bytes: Uint8Array | null): Table {
   return table;
 }
 
-function foldPerson(name: string) {
+export function peopleFold(name: string) {
   const parts = name.normalize('NFKD').replace(/['`‘’ʼ]|\P{ASCII}/gu, '')
     .toLowerCase().split(/[^a-z0-9]+/).filter(part => part && !['jr', 'sr', 'ii', 'iii', 'iv'].includes(part));
   return parts.length >= 3 ? `${parts[0] ?? ''} ${parts.at(-1) ?? ''}` : parts.join(' ');
+}
+
+export function peopleKey(name: string) {
+  const fold = peopleFold(name);
+  return fold.includes(' ') && fold.length <= 80 ? fold.replaceAll(' ', '-') : null;
 }
 
 type PersonAction = {
@@ -219,9 +224,9 @@ export function mergePeople(
   const byKey = rows.find(row => cell(row, 'person_key').trim() === key);
   let undo: PersonUndo | undefined;
   if ('change' in edit) {
-    const fold = foldPerson(cell(edit.row, 'display_name'));
+    const fold = peopleFold(cell(edit.row, 'display_name'));
     const current = byKey ?? rows.find(row => fold && [cell(row, 'display_name'), ...names(cell(row, 'aliases'))]
-      .some(name => foldPerson(name) === fold));
+      .some(name => peopleFold(name) === fold));
     const { status, date_updated } = edit.change;
     const change: Record<string, string> = { status, date_updated };
     if (status === 'confirmed') {

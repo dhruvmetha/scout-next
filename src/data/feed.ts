@@ -1,4 +1,5 @@
 import type { Catalog, Paper } from './catalog';
+import { peopleFold } from './formats/directories';
 import { paperIsSaved } from './formats/lists';
 import { bestOrder, latestOrder, recentlyAddedOrder, scoreParts } from './ranking';
 
@@ -6,13 +7,6 @@ type Screen = 'foryou' | 'following';
 type Sort = 'best' | 'latest' | 'new';
 
 const authorSeparator = /\s*(?:,|;|(?<![\p{L}\p{N}_])and(?![\p{L}\p{N}_])|&)\s*/u;
-const suffixes = ['jr', 'sr', 'ii', 'iii', 'iv'];
-
-function peopleFold(name: string) {
-  const parts = name.normalize('NFKD').replace(/['`‘’ʼ]|\P{ASCII}/gu, '').toLowerCase()
-    .split(/[^a-z0-9]+/).filter(part => part && !suffixes.includes(part));
-  return parts.length >= 3 ? [parts[0], parts.at(-1)].join(' ') : parts.join(' ');
-}
 
 function followedNames(catalog: Catalog) {
   const names = new Map<string, string>();

@@ -7,6 +7,7 @@ import { flushNotes, type NotesVault } from './notes-sync';
 
 const repository = 'dhruvmetha/scholar-dashboard-data';
 const branch = 'main';
+export const fixtureTarget = Object.freeze({ repo: 'example-owner/fixture-library', branch });
 let active: AbortController | undefined;
 let teardown = Promise.resolve();
 
@@ -44,7 +45,6 @@ function openSession(inspectionKey?: string) {
 }
 
 export function openFixtureLibrary(transport?: GitHubRequest) {
-  const target = { repo: 'example-owner/fixture-library', branch };
   const { handle, run } = openSession();
   const { signal } = handle;
   const location = globalThis.location;
@@ -57,7 +57,7 @@ export function openFixtureLibrary(transport?: GitHubRequest) {
     }).then(async response => {
       if (!response.ok) throw new Error('Could not load the fixture library');
       if (fixtureOrigin && response.headers.get('x-scout-fixture-git') === '1') {
-        const repo = '/repos/' + target.repo;
+        const repo = '/repos/' + fixtureTarget.repo;
         return async (url: string, init?: RequestInit) => {
           const requested = new URL(url);
           if (requested.origin !== 'https://api.github.com' ||
@@ -88,9 +88,9 @@ export function openFixtureLibrary(transport?: GitHubRequest) {
     return request(url, init);
   });
   return {
-    ...githubReader((url, init) => run(() => send(url, init)), target.repo, branch, signal),
+    ...githubReader((url, init) => run(() => send(url, init)), fixtureTarget.repo, fixtureTarget.branch, signal),
     ...handle,
-    flushNotes: (vault: NotesVault) => run(() => flushNotes({ ...vault, target, signal, request: send })),
+    flushNotes: (vault: NotesVault) => run(() => flushNotes({ ...vault, target: fixtureTarget, signal, request: send })),
   } as const;
 }
 
