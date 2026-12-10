@@ -13,7 +13,9 @@ test('Both built pages enforce their content security policy', () => {
   for (const [path, network] of [
     ['index.html', [
       "connect-src 'self' https://api.github.com",
-      "img-src 'self'",
+      "img-src 'self' blob: https://arxiv.org https://export.arxiv.org",
+      "media-src 'self' https://sites.google.com https://*.github.io",
+      "frame-src https://www.youtube-nocookie.com",
       "manifest-src 'self'",
       "worker-src 'self'",
     ]],

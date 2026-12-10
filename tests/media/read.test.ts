@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { fixtureGit } from '../../src/data/fixture-git';
+import { githubReader, type GitHubRequest } from '../../src/data/github';
 import { readMediaIndex, readPaperFigures } from '../../src/data/media';
 import example from './example.json';
 
@@ -7,6 +9,28 @@ const paperId = 'example-paper-amber';
 const indexPath = 'media/index.json';
 const detailPath = 'media/papers/example-paper-amber.json';
 const { figure, video } = example.index.papers[paperId];
+
+test('reads only pinned media metadata through the authenticated data reader', async () => {
+  const send = vi.fn<GitHubRequest>(fixtureGit({
+    [indexPath]: JSON.stringify(example.index),
+    [detailPath]: JSON.stringify(example.detail),
+  }));
+  const reader = githubReader(send, 'example-owner/fixture-library', 'main', new AbortController().signal, 'example-key');
+  const pinned = await reader.head();
+  const readDataAt = (path: string, head: string) => reader.readAt(head, path).then(file => file?.bytes ?? null);
+
+  expect(await readMediaIndex(readDataAt, pinned)).toEqual(example.index.papers);
+  expect(await readPaperFigures(readDataAt, pinned, paperId)).toEqual(example.detail.figures);
+  expect(await readPaperFigures(readDataAt, pinned, 'example-absent')).toEqual([]);
+  for (const path of ['media/Index.json', 'media/papers/up-example.json', 'media/papers/other/example.json',
+    'media/papers/a..b.json', 'media/papers/example%2fother.json', 'media/papers/.example.json', figure.thumb]) {
+    await expect(reader.readAt(pinned, path)).rejects.toThrow('Invalid GitHub file path');
+  }
+  expect(send.mock.calls.map(([url]) => new URL(url)).filter(url => url.pathname.includes('/contents/'))
+    .map(url => url.pathname.replace(/^.*\/contents\//, '') + url.search)).toEqual([
+    `${indexPath}?ref=${pinned}`, `${detailPath}?ref=${pinned}`, `media/papers/example-absent.json?ref=${pinned}`,
+  ]);
+});
 
 function bytes(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value));

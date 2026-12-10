@@ -18,12 +18,17 @@ export function isMediaAssetPath(value: unknown): value is string {
   return typeof value === 'string' && /^thumbs\/[0-9a-f]{64}\.webp$/.test(value);
 }
 
+export function isMediaPaperId(value: string): boolean {
+  return /^[\w-][\w.-]*$/.test(value) && !value.startsWith('up-') && !value.includes('..');
+}
+
 const MiB = 1024 * 1024;
 const fileCaps = new Map([
   ['papers_database.csv', 16 * MiB], ['interests_database.csv', 2 * MiB],
   ['papers_state.csv', 4 * MiB], ['people_database.csv', 256 * 1024], ['reading_lists.json', 512 * 1024],
   ['daily/current.json', MiB], ['daily_handled.json', 4 * MiB],
   ['briefs/_index.json', 2 * MiB], ['taste.json', 4 * MiB], ['activity.json', 64 * 1024],
+  ['media/index.json', 4 * MiB],
 ]);
 const shaPattern = /^[0-9a-f]{40}$/;
 const blobRoute = /^\/git\/blobs\/[0-9a-f]{40}$/;
@@ -37,6 +42,8 @@ const refusalMessage = /resource not accessible by|must have (?:admin|push|write
 
 function fileCap(path: string): number | undefined {
   if (path.includes('..')) return;
+  const mediaPaper = /^media\/papers\/(.+)\.json$/.exec(path)?.[1];
+  if (mediaPaper !== undefined && isMediaPaperId(mediaPaper)) return MiB;
   if (/^annotations\/chats\/[0-9a-f]{32}\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}\/(?:catalog\.json|catalog\/[0-9a-f]{2}\.json|turns\/[0-9a-f]{32}\.json)$/.test(path)) {
     return path.includes('/turns/') ? MiB : 256 * 1024;
   }
@@ -188,7 +195,8 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     const actualSha = await gitBlobSha(bytes);
     signal.throwIfAborted();
     if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
-    return path.endsWith('.bin') || path === 'taste.json' ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
+    return path.endsWith('.bin') || path === 'taste.json' || path.startsWith('media/')
+      ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
   }
 
   async function readMediaBytes(path: string) {

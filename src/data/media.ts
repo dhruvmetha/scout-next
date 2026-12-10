@@ -1,5 +1,6 @@
+import { captureCacheFence } from '../platform/database';
 import { readCachedMedia, type MediaCacheSession } from '../platform/media-cache';
-import { githubReader, isMediaAssetPath, mediaRepository, type GitHubRequest } from './github';
+import { githubReader, isMediaAssetPath, isMediaPaperId, mediaRepository, type GitHubRequest } from './github';
 import { hex } from './git-blob';
 import { isRecord } from './json';
 
@@ -9,10 +10,6 @@ type MediaEntry = {
   figure?: PaperFigure & { thumb: string; w: number; h: number };
   video?: { kind: 'file' | 'youtube'; src: string; poster: string; page: string };
 };
-
-function isPaperId(value: string): boolean {
-  return /^[\w-][\w.-]*$/.test(value) && !value.startsWith('up-');
-}
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -51,7 +48,7 @@ export async function readMediaIndex(readDataAt: ReadDataAt, head: string): Prom
   if (!isRecord(value) || value.schema !== 1 || !isRecord(value.papers)) return papers;
 
   for (const [id, entry] of Object.entries(value.papers)) {
-    if (!isPaperId(id) || !isRecord(entry)) continue;
+    if (!isMediaPaperId(id) || !isRecord(entry)) continue;
     const { figure, video } = entry;
     const media: MediaEntry = {};
 
@@ -79,7 +76,7 @@ export async function readMediaIndex(readDataAt: ReadDataAt, head: string): Prom
 }
 
 export async function readPaperFigures(readDataAt: ReadDataAt, head: string, paperId: string): Promise<PaperFigure[]> {
-  if (!isPaperId(paperId)) return [];
+  if (!isMediaPaperId(paperId)) return [];
   const value = await readJson(readDataAt, `media/papers/${paperId}.json`, head);
   if (!isRecord(value) || value.schema !== 1 || !Array.isArray(value.figures)) return [];
 
@@ -105,4 +102,71 @@ export function readMediaAsset(path: string, session: MediaAssetSession): Promis
     image.close();
     return blob;
   });
+}
+
+const fixtureAssets = new Map([
+  ['thumbs/752c1e09c1004c0d8b032d97c02831f4cf24cd8d76ea599af2ab7dc3dee51894.webp', 'figure-thumb.webp'],
+  ['thumbs/4f59ca3d7ee50c416d8722c9e208f5c4fbb1605adda9d0dfa7164fc9aaaccae6.webp', 'poster.webp'],
+]);
+const fixtureSources = new Map([
+  ['https://figures.example.invalid/amber/3.png', 'figure.webp'],
+  ['https://figures.example.invalid/amber/1.png', 'figure.webp'],
+  ['https://projects.example.invalid/amber/demo.mp4', 'demo.mp4'],
+]);
+const fixtureBase = `${import.meta.env.BASE_URL}fixtures/media/`;
+
+export async function loadPaperMedia(
+  reader: Pick<ReturnType<typeof githubReader>, 'readAt'> & { readonly signal: AbortSignal },
+  head: string,
+  mode: 'fixture' | 'inspection',
+) {
+  const readDataAt: ReadDataAt = (path, head) => reader.readAt(head, path).then(file => file?.bytes ?? null);
+  const index = await readMediaIndex(readDataAt, head);
+  reader.signal.throwIfAborted();
+
+  function source(src: string): string {
+    const fixture = mode === 'fixture' ? fixtureSources.get(src) : undefined;
+    return fixture ? fixtureBase + fixture : src;
+  }
+
+  return {
+    lead(paperId: string): MediaEntry | undefined {
+      const entry = reader.signal.aborted ? undefined : index[paperId];
+      if (!entry) return;
+      const { figure, video } = entry;
+      return {
+        ...(figure && { figure: { ...figure, src: source(figure.src) } }),
+        ...(video && { video: { ...video, src: source(video.src) } }),
+      };
+    },
+    async readFigures(paperId: string, view: AbortSignal) {
+      const signal = AbortSignal.any([view, reader.signal]);
+      signal.throwIfAborted();
+      const figures = await readPaperFigures(readDataAt, head, paperId);
+      signal.throwIfAborted();
+      return figures.map(figure => ({ ...figure, src: source(figure.src) }));
+    },
+    async readPreviewUrl(paperId: string, view: AbortSignal) {
+      if (mode !== 'fixture' || view.aborted || reader.signal.aborted) return null;
+      const entry = index[paperId];
+      const path = entry?.video?.poster ?? entry?.figure?.thumb;
+      const file = path && fixtureAssets.get(path);
+      if (!path || !file) return null;
+      const signal = AbortSignal.any([view, reader.signal]);
+      const fence = await captureCacheFence(signal);
+      if (!fence) return null;
+      const blob = await readMediaAsset(path, {
+        owner: 'fixture-owner', token: 'synthetic-media-token', authorization: () => 'verified', fence,
+        async send(url, init) {
+          if (url !== `https://api.github.com/repos/${mediaRepository}/contents/${path}`) return new Response(null, { status: 404 });
+          const response = await fetch(fixtureBase + file, { signal: init?.signal ?? null, credentials: 'omit', redirect: 'error' });
+          return new Response(response.body, { status: response.status });
+        },
+      });
+      if (!blob || signal.aborted) return null;
+      const url = URL.createObjectURL(blob);
+      signal.addEventListener('abort', () => { URL.revokeObjectURL(url); }, { once: true });
+      return url;
+    },
+  };
 }
