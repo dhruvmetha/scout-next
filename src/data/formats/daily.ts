@@ -2,9 +2,15 @@ import { canonicalJson } from '../canonical-json';
 import { hex } from '../git-blob';
 import type { GitHubRequest } from '../github';
 import { DuplicateJsonKeyError, isRecord, parseStrictJson } from '../json';
+import { definitionFor } from '../list-metadata';
+import {
+  acknowledgePaperEdit, checkPaperEditOwner, guardPaperPublication, mergeCapturedPaperEdit, paperEditListId,
+  paperEditWritten, writePaperEdit, type CapturedPaperEdit,
+} from '../paper-actions';
 import { writePinned, type PinnedOperation } from '../pinned-write';
 import { readingListsPath, readListDefinitions, resolveListName } from './lists';
 import { readPaperPair, mergePaperEdits } from './papers';
+import { hasKeys, isLibraryId, isSha256, isStamp } from './worker-files';
 
 const dailyFields = ['is_read', 'is_passed'] as const;
 type Field = (typeof dailyFields)[number];
@@ -35,7 +41,6 @@ const metadataPath = 'papers_database.csv';
 const statePath = 'papers_state.csv';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const hash = /^[0-9a-f]{64}$/;
 const slot = /^[0-9a-f]{32}$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -47,28 +52,14 @@ function array(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
-function exact(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
-  check(isRecord(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)));
-}
-
 function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === 'string' && pattern.test(value);
-}
-
-function validPaper(value: unknown): value is string {
-  return matches(value, /^[a-z0-9][a-z0-9-]{0,199}$/) && !value.startsWith('up-');
 }
 
 function validDay(value: unknown): value is string {
   if (!matches(value, /^\d{4}-\d{2}-\d{2}$/) || value.startsWith('0000')) return false;
   const date = new Date(value + 'T00:00:00Z');
   return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
-}
-
-function validStamp(value: unknown): value is string {
-  if (!matches(value, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/) || !validDay(value.slice(0, 10))) return false;
-  const date = new Date(value);
-  return Number.isFinite(+date) && date.toISOString().replace('.000Z', 'Z') === value;
 }
 
 function validText(value: unknown, cap: number): value is string {
@@ -96,11 +87,11 @@ function readDailyJson(text: string, cap: number): unknown {
 
 export async function readDailyCurrent(text: string) {
   const doc = readDailyJson(text, currentCap);
-  exact(doc, ['schema', 'day', 'generated_at', 'generation', 'library_commit', 'handled_sha256', 'blocked', 'sections']);
+  check(hasKeys(doc, ['schema', 'day', 'generated_at', 'generation', 'library_commit', 'handled_sha256', 'blocked', 'sections']));
   const { schema, day, generated_at, generation, library_commit, handled_sha256, blocked, sections } = doc;
-  check(schema === 1 && validDay(day) && validStamp(generated_at) && matches(generation, hash)
-    && matches(library_commit, /^[0-9a-f]{40}$/) && matches(handled_sha256, hash)
-    && array(blocked) && blocked.every(value => matches(value, hash)) && array(sections));
+  check(schema === 1 && validDay(day) && isStamp(generated_at) && isSha256(generation)
+    && matches(library_commit, /^[0-9a-f]{40}$/) && isSha256(handled_sha256)
+    && array(blocked) && blocked.every(isSha256) && array(sections));
   check(canonicalJson(blocked) === canonicalJson(sortedUnique(blocked)));
   const interests = new Set<string>();
   const papers = new Set<string>();
@@ -109,15 +100,15 @@ export async function readDailyCurrent(text: string) {
   const current = {
     schema, day, generated_at, library_commit, handled_sha256, blocked,
     sections: sections.map(section => {
-      exact(section, ['interest', 'level', 'cards']);
+      check(hasKeys(section, ['interest', 'level', 'cards']));
       const { interest, level, cards } = section;
       check(validText(interest, 400) && !interests.has(interest)
         && (level === 'definitely' || level === 'probably' || level === 'mildly' || level === 'maybe')
         && array(cards) && cards.length <= 10);
       interests.add(interest);
       return { interest, level, cards: cards.map(card => {
-        exact(card, ['paper', 'pool', 'slot']);
-        check(validPaper(card.paper) && matches(card.pool, hash) && matches(card.slot, slot)
+        check(hasKeys(card, ['paper', 'pool', 'slot']));
+        check(isLibraryId(card.paper) && isSha256(card.pool) && matches(card.slot, slot)
           && !papers.has(card.paper) && !pools.has(card.pool) && !slots.has(card.slot));
         papers.add(card.paper);
         pools.add(card.pool);
@@ -139,15 +130,15 @@ function validFlag(value: unknown): value is Flag {
 export function readDailyLedger(text: string | null): DailyLedger {
   if (text === null) return { schema: 1, operations: {}, undone: [] };
   const doc = readDailyJson(text, ledgerCap);
-  exact(doc, ['schema', 'operations', 'undone']);
+  check(hasKeys(doc, ['schema', 'operations', 'undone']));
   check(doc.schema === 1 && isRecord(doc.operations) && array(doc.undone) && doc.undone.every(id => matches(id, uuid)));
   const operations: DailyLedger['operations'] = {};
   for (const [id, value] of Object.entries(doc.operations)) {
     check(matches(id, uuid) && isRecord(value));
-    exact(value, ['paper', 'pool', 'kind', 'at', 'predecessor', 'card', 'delta',
-      ...(Object.hasOwn(value, 'predecessors') ? ['predecessors'] : [])]);
+    check(hasKeys(value, ['paper', 'pool', 'kind', 'at', 'predecessor', 'card', 'delta',
+      ...(Object.hasOwn(value, 'predecessors') ? ['predecessors'] : [])]));
     const { paper, pool, kind, at, predecessor, predecessors, card, delta } = value;
-    check(validPaper(paper) && matches(pool, hash) && validStamp(at) && (kind === 'pass' || kind === 'save' || kind === 'read'));
+    check(isLibraryId(paper) && isSha256(pool) && isStamp(at) && (kind === 'pass' || kind === 'save' || kind === 'read'));
     check(predecessor === null || (matches(predecessor, uuid) && predecessor !== id));
     let parents: string[] | undefined;
     if (predecessors !== undefined) {
@@ -157,25 +148,25 @@ export function readDailyLedger(text: string | null): DailyLedger {
         && (predecessor === null || predecessors.includes(predecessor)));
       parents = predecessors;
     }
-    exact(card, ['day', 'interest', 'slot', 'position']);
+    check(hasKeys(card, ['day', 'interest', 'slot', 'position']));
     const { day, interest, position } = card;
     check(validDay(day) && validText(interest, 400) && matches(card.slot, slot)
       && typeof position === 'number' && Number.isInteger(position) && position >= 0 && position < 10);
-    exact(delta, ['fields', 'lists']);
+    check(hasKeys(delta, ['fields', 'lists']));
     check(isRecord(delta.fields) && array(delta.lists));
     const fields: DailyDecision['delta']['fields'] = {};
     for (const [field, change] of Object.entries(delta.fields)) {
       check(field === 'is_read' || field === 'is_passed');
-      exact(change, ['before', 'after']);
+      check(hasKeys(change, ['before', 'after']));
       check(validFlag(change.before) && validFlag(change.after));
       fields[field] = { before: change.before, after: change.after };
     }
     const ids = new Set<string>();
     const lists = delta.lists.map(change => {
-      exact(change, ['id', 'name', 'before', 'after', 'added_at']);
+      check(hasKeys(change, ['id', 'name', 'before', 'after', 'added_at']));
       const { id, name, before, after, added_at } = change;
       check(validText(id, 200) && !ids.has(id) && validText(name, 200)
-        && typeof before === 'boolean' && typeof after === 'boolean' && (added_at === null || validStamp(added_at)));
+        && typeof before === 'boolean' && typeof after === 'boolean' && (added_at === null || isStamp(added_at)));
       ids.add(id);
       return { id, name, before, after, added_at };
     });
@@ -223,7 +214,7 @@ export function undoDailyValues(id: string, ledger: DailyLedger, values: PaperVa
   const names = new Set(values.user_lists?.split('|').filter(Boolean));
   for (const change of decision.delta.lists) {
     const name = resolveListName(definitions, change.name, change.id);
-    if (!name || active.some(other => other.delta.lists.some(list => list.id === change.id))) continue;
+    if (!name || active.some(other => other.delta.lists.some(list => resolveListName(definitions, list.name, list.id) === name))) continue;
     const matching = matchingListNames(names, name, definitions);
     if ((matching.length > 0) !== change.after || change.before === change.after) continue;
     if (change.before) names.add(name);
@@ -233,30 +224,146 @@ export function undoDailyValues(id: string, ledger: DailyLedger, values: PaperVa
   return next;
 }
 
-export async function saveDailyBundle(edit: DailyLedger, git: GitHubRequest, signal: AbortSignal): Promise<void> {
+type CapturedDailyEdit = {
+  readonly operationId: string;
+  readonly card: { readonly session: { readonly signal: AbortSignal } };
+  operation: DailyDecision;
+  readonly undo?: true;
+  restored?: { fields: Partial<Record<Field, string>>; lists: Record<string, boolean> };
+};
+
+type Pairing = {
+  target: CapturedPaperEdit['target'];
+  paperEdits?: readonly CapturedPaperEdit[];
+  session?: Parameters<typeof writePaperEdit>[0];
+  vault?: Parameters<typeof writePaperEdit>[3];
+  canonicalInterest?: Parameters<typeof mergeCapturedPaperEdit>[3];
+  definitionsPending?: () => boolean;
+  chooserOpen?: () => boolean;
+};
+
+const acknowledgedDaily = new WeakSet<CapturedDailyEdit>();
+const unconfirmedDaily = new WeakMap<AbortSignal, Set<string>>();
+
+export async function saveDailyBundle(
+  edit: DailyLedger | readonly CapturedDailyEdit[] | Map<string, CapturedDailyEdit>,
+  git: GitHubRequest, signal: AbortSignal, pairing?: Pairing,
+): Promise<void> {
+  const ledgerInput = 'schema' in edit;
+  const legacy = ledgerInput && pairing === undefined;
+  if (!ledgerInput && !pairing) throw new Error('Fixture target is required');
+  const target = pairing?.target ?? { repo: 'synthetic/private-papers', branch: 'main' };
+  const paperEdits = [...pairing?.paperEdits ?? []];
+  const paperWrites = paperEdits.filter(edit => !paperEditWritten(edit));
+  const listEdits = paperEdits.filter(edit => edit.listId);
+  const session = pairing?.session;
+  if (listEdits.length && session?.signal !== signal) throw new Error('Fixture session changed');
+  const interest = pairing?.canonicalInterest ?? (name => name);
+  const local: DailyLedger = ledgerInput ? edit : { schema: 1, operations: {}, undone: [] };
+  const sent = ledgerInput ? [] : [...(edit instanceof Map ? edit.values() : edit)].filter(entry => !acknowledgedDaily.has(entry));
+  for (const entry of sent) {
+    if (entry.card.session.signal !== signal) throw new Error('Fixture session changed');
+    local.operations[entry.operationId] = entry.operation;
+    if (entry.undo) local.undone.push(entry.operationId);
+  }
+  for (const paperEdit of paperEdits) checkPaperEditOwner(paperEdit, signal, target);
+  const publication = guardPaperPublication(git, () => {
+    if (pairing?.chooserOpen?.()) throw new Error('Finish choosing your lists to save');
+    if (pairing?.definitionsPending?.()) throw new Error('List definitions are pending');
+  });
+  const replay = unconfirmedDaily.get(signal) ?? new Set<string>();
+  const applied = new Set<string>();
+  let published = local.operations;
   const operation: PinnedOperation<undefined, DailyLedger> = {
-    target: { repo: 'synthetic/private-papers', branch: 'main' },
+    target,
     signal,
     message: 'Save Daily decisions',
     maxAttempts: 3,
     baseline: undefined,
-    local: readDailyLedger(JSON.stringify(edit)),
-    checkOwnership() { signal.throwIfAborted(); },
-    acknowledge() {},
-    async merge(read, _baseline, captured) {
+    local: readDailyLedger(JSON.stringify(local)),
+    checkOwnership() {
+      signal.throwIfAborted();
+      publication.beforeRef();
+    },
+    acknowledge() {
+      for (const id of [...Object.keys(local.operations), ...local.undone]) replay.delete(id);
+      for (const entry of sent) {
+        const saved = published[entry.operationId];
+        if (saved) {
+          if (entry.restored) {
+            const ids = new Map(entry.operation.delta.lists.map(({ id }, index) => [id, saved.delta.lists[index]?.id]));
+            const lists = Object.fromEntries(Object.entries(entry.restored.lists).map(([id, value]) => [ids.get(id) ?? id, value]));
+            entry.restored = { ...entry.restored, lists };
+          }
+          entry.operation = saved;
+        }
+        acknowledgedDaily.add(entry);
+        if (edit instanceof Map && edit.get(entry.operationId) === entry) edit.delete(entry.operationId);
+      }
+      for (const paperEdit of paperWrites) acknowledgePaperEdit(paperEdit);
+    },
+    async merge(read, _baseline, submitted) {
       const [metadata, state, handled, lists] = await Promise.all([
         read(metadataPath), read(statePath), read(ledgerPath), read(readingListsPath),
       ]);
+      publication.prepare();
       if (!metadata) throw new Error('Missing paper metadata');
-      const pair = readPaperPair(metadata.bytes, state?.bytes ?? null);
+      const metadataBytes = metadata.bytes;
+      let pair = readPaperPair(metadataBytes, state?.bytes ?? null);
       const definitions = readListDefinitions(lists?.text ?? null);
       const remote = readDailyLedger(handled?.text ?? null);
+      const captured = legacy ? submitted : readDailyLedger(JSON.stringify({
+        ...submitted, operations: Object.fromEntries(Object.entries(submitted.operations).map(([id, decision]) => {
+          const saved = remote.operations[id];
+          if (saved && canonicalJson(saved) === canonicalJson(decision)) return [id, saved];
+          const lists = decision.delta.lists.map((change, index) => {
+            if (Object.hasOwn(definitions, change.id)) return change;
+            const name = resolveListName(definitions, change.name, change.id);
+            const previous = saved?.delta.lists[index];
+            const resolved = previous?.name === change.name ? previous.id : name && definitionFor(definitions, name)?.[0];
+            if (!resolved && change.id !== 'to-read' && !change.id.startsWith('legacy:')) throw new Error('List definitions are pending');
+            return resolved ? { ...change, id: resolved } : change;
+          });
+          return [id, { ...decision, delta: { ...decision.delta, lists } }];
+        })),
+      }));
+      let deferred = paperWrites;
+      for (const paperEdit of paperWrites) {
+        const id = paperEditListId(definitions, paperEdit);
+        if (paperEdit.change.list && (!id || definitions[id]?.created !== paperEdit.change.list.created)) {
+          throw new Error('List definitions are pending');
+        }
+      }
+      function applyDeferred() {
+        const waiting = new Set<string>();
+        deferred = deferred.filter(edit => {
+          if (!waiting.has(edit.paperId)) {
+            const paper = mergeCapturedPaperEdit(pair, definitions, edit, interest);
+            if (paper) {
+              pair = readPaperPair(metadataBytes, paper.bytes);
+              return false;
+            }
+          }
+          waiting.add(edit.paperId);
+          return true;
+        });
+      }
+      applyDeferred();
       const merged = mergeDailyLedgers(remote, captured);
       const undone = new Set(merged.undone);
       const edits = new Map<string, PaperValues>();
-
+      const aliases = { interest, list: (name: string) => resolveListName(definitions, name) };
+      function reconcileDeferred(paperId: string) {
+        if (!deferred.some(edit => edit.paperId === paperId)) return;
+        // A Daily delta can satisfy the baseline of an ordinary edit before the next decision.
+        pair = readPaperPair(metadataBytes, mergePaperEdits(pair, pair.state, edits, aliases).bytes);
+        edits.clear();
+        applyDeferred();
+      }
+      applied.clear();
       for (const [id, decision] of Object.entries(captured.operations)) {
-        if (Object.hasOwn(remote.operations, id) || undone.has(id)) continue;
+        if (undone.has(id) || (Object.hasOwn(remote.operations, id) && !replay.has(id))) continue;
+        applied.add(id);
         const values = { ...pair.state.get(decision.paper), ...edits.get(decision.paper) };
         for (const field of dailyFields) {
           const change = decision.delta.fields[field];
@@ -271,23 +378,28 @@ export async function saveDailyBundle(edit: DailyLedger, git: GitHubRequest, sig
           values.user_lists = [...names].join('|');
         }
         edits.set(decision.paper, values);
+        reconcileDeferred(decision.paper);
       }
       for (const id of captured.undone) {
         const decision = remote.operations[id];
-        if (!decision || remote.undone.includes(id)) continue;
+        if (!decision || (remote.undone.includes(id) && !replay.has(id))) continue;
+        applied.add(id);
         const values = edits.get(decision.paper) ?? pair.state.get(decision.paper) ?? {};
         edits.set(decision.paper, undoDailyValues(id, merged, values, definitions));
+        reconcileDeferred(decision.paper);
       }
 
-      const paper = mergePaperEdits(pair, pair.state, edits, {
-        interest: name => name,
-        list: name => resolveListName(definitions, name),
-      });
+      if (deferred.length) throw new Error('Paper action is stale');
+      const paper = mergePaperEdits(pair, pair.state, edits, aliases);
       const content = canonicalJson(merged);
       check(encoder.encode(content).length <= ledgerCap);
+      published = captured.operations;
       return [{ path: paper.file, content: decoder.decode(paper.bytes) }, { path: ledgerPath, content }];
     },
     async confirms(read, files) {
+      // A ledger entry alone cannot acknowledge its paper delta, including on a later save.
+      for (const id of applied) replay.add(id);
+      if (replay.size) unconfirmedDaily.set(signal, replay);
       const matches = await Promise.all(files.map(async ({ path, content }) => {
         const expected = encoder.encode(content);
         const actual = (await read(path))?.bytes;
@@ -296,5 +408,8 @@ export async function saveDailyBundle(edit: DailyLedger, git: GitHubRequest, sig
       return matches.every(Boolean);
     },
   };
-  await writePinned(operation, git);
+  if (legacy || Object.keys(local.operations).length || local.undone.length || paperWrites.length) {
+    await writePinned(operation, publication.request);
+  }
+  if (session) for (const edit of listEdits) await writePaperEdit(session, edit, interest, pairing.vault);
 }

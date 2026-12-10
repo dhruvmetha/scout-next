@@ -1,8 +1,9 @@
 import { type Paper } from './catalog';
-import { machineLanes, mergeListDefinitions, paperIsSaved, readListDefinitions, readingListsPath } from './formats/lists';
+import { machineLanes, mergeListDefinitions, paperIsSaved, readListDefinitions, readingListsPath, resolveListName } from './formats/lists';
 import { mergePaperEdits, readPaperPair } from './formats/papers';
+import type { GitHubRequest } from './github';
 import { fixtureTarget, type openFixtureLibrary } from './library';
-import { localListAddedDate, openListMetadata } from './list-metadata';
+import { definitionFor, localListAddedDate, openListMetadata } from './list-metadata';
 import { type NotesVault } from './notes-sync';
 import { writePinned } from './pinned-write';
 
@@ -76,6 +77,14 @@ export function destination(lists: Lists, listId: string | undefined, created?: 
   return row?.deleted ? undefined : row;
 }
 
+export function paperEditListId(lists: Lists, edit: CapturedPaperEdit) {
+  const { listId, change: { list } } = edit;
+  if (!list || !listId || Object.hasOwn(lists, listId)) return listId;
+  const name = resolveListName(lists, list.name);
+  const existing = name && definitionFor(lists, name);
+  return existing && existing[1].created === list.created ? existing[0] : listId;
+}
+
 export function newListNameRefusal(name: string, lists: Lists, papers: readonly Paper[], ownId?: string): NewListRefusal | undefined {
   if (!name) return 'empty';
   if (name.includes('|')) return 'pipe';
@@ -112,7 +121,7 @@ export async function readListInputs(read: (path: string) => ReturnType<FixtureS
 function owns(edit: CapturedPaperEdit, expected: Fields, paper: Paper, lists: Lists, canonicalInterest: CanonicalInterest) {
   if (paper.id !== edit.paperId) return false;
   if (expected.user_lists !== undefined) {
-    const list = destination(lists, edit.listId, edit.change.list);
+    const list = destination(lists, paperEditListId(lists, edit), edit.change.list);
     if (!list || Boolean(membership(paper, list.names)) !== Boolean(expected.user_lists)) return false;
   }
   if (expected.match_strengths !== undefined) {
@@ -267,8 +276,10 @@ export function createPaperActions(
     observe(current);
     const edit = records.get(operationId);
     if (!edit || signal.aborted || !owns(edit, edit.change.fields, current.paper, current.lists, canonicalInterest)) return false;
+    const listId = paperEditListId(current.lists, edit);
     enqueue({
       ...edit, operationId: crypto.randomUUID(), baseline: { fields: edit.change.fields }, change: edit.baseline,
+      ...(listId && { listId }),
       ...(edit.membershipDate && { membershipDate: { after: edit.membershipDate.before ?? null } }),
     });
     records.delete(operationId);
@@ -278,78 +289,140 @@ export function createPaperActions(
   return { begin, observe, undo };
 }
 
+export function mergeCapturedPaperEdit(
+  pair: ReturnType<typeof readPaperPair>, lists: Lists, edit: CapturedPaperEdit, canonicalInterest: CanonicalInterest,
+) {
+  const { paperId, baseline: before, change: after } = edit;
+  const listId = paperEditListId(lists, edit);
+  const paper = pair.rows.find(row => row.id === paperId);
+  if (!paper || !owns(edit, before.fields, paper, lists, canonicalInterest)
+    || (after.fields.is_passed !== before.fields.is_passed && before.fields.is_hidden === undefined && !canPass(paper, lists))) {
+    return undefined;
+  }
+  const oldFields = { ...before.fields };
+  const newFields = { ...after.fields };
+  if (listId) {
+    const list = destination(lists, listId, after.list);
+    if (!list) throw new Error('List is no longer available');
+    oldFields.user_lists = membership(paper, list.names);
+    newFields.user_lists = after.fields.user_lists ? list.name : '';
+  }
+  if (after.fields.match_strengths !== undefined) {
+    const interest = strengthInterest(edit, canonicalInterest);
+    oldFields.match_strengths = strengthEntries(paper.match_strengths ?? '', interest, canonicalInterest).join('|');
+    const value = strengthValue(after.fields.match_strengths, interest, canonicalInterest);
+    newFields.match_strengths = value ? `${interest}=${value}` : '';
+  }
+  return mergePaperEdits(pair, new Map([[paperId, oldFields]]), new Map([[paperId, newFields]]), { interest: canonicalInterest });
+}
+
+export function guardPaperPublication(git: GitHubRequest, check: () => void) {
+  let prepared = false;
+  return {
+    prepare() {
+      check();
+      prepared = true;
+    },
+    beforeRef() {
+      if (prepared) check();
+    },
+    request: (url: string, init?: RequestInit) => {
+      // A change in pending work after the ref request cannot invalidate its acknowledgement.
+      if (init?.method === 'PATCH') prepared = false;
+      return git(url, init);
+    },
+  };
+}
+
+export function checkPaperEditOwner(edit: CapturedPaperEdit, signal: AbortSignal, target: CapturedPaperEdit['target']) {
+  if (edit.signal !== signal || edit.target.repo !== target.repo || edit.target.branch !== target.branch) {
+    throw new Error('Fixture session changed');
+  }
+  signal.throwIfAborted();
+}
+
+const writtenPaperEdits = new WeakSet<CapturedPaperEdit>();
+const writtenMembershipDates = new WeakSet<CapturedPaperEdit>();
+
+export function paperEditWritten(edit: CapturedPaperEdit) {
+  return writtenPaperEdits.has(edit) || edit.membershipDate?.written === true;
+}
+
+export function acknowledgePaperEdit(edit: CapturedPaperEdit) {
+  writtenPaperEdits.add(edit);
+  if (edit.membershipDate) edit.membershipDate.written = true;
+}
+
 export async function writePaperEdit(
   session: FixtureSession, edit: CapturedPaperEdit, canonicalInterest: CanonicalInterest, vault?: NotesVault,
+  dailyPending?: () => boolean,
 ) {
   const { paperId, listId, baseline, change, signal } = edit;
   const dates = listId ? edit.membershipDate ?? { after: change.fields.user_lists ? new Date().toISOString() : null } : undefined;
+  const handoff = new Error('Daily decisions are pending');
+  const publication = guardPaperPublication(session.request, () => {
+    if (dailyPending?.()) throw handoff;
+  });
   function checkOwnership() {
-    if (session.signal !== signal
-      || edit.target.repo !== fixtureTarget.repo || edit.target.branch !== fixtureTarget.branch) throw new Error('Fixture session changed');
-    signal.throwIfAborted();
+    checkPaperEditOwner(edit, session.signal, fixtureTarget);
+    publication.beforeRef();
   }
 
   checkOwnership();
   if (dates?.after === null && dates.before === undefined && listId) {
     const head = await session.head();
     const snapshot = await readListInputs(path => session.readAt(head, path));
-    const list = destination(snapshot.lists, listId);
+    const resolvedId = paperEditListId(snapshot.lists, edit);
+    const list = destination(snapshot.lists, resolvedId);
     if (list) {
       const metadata = await openListMetadata(session, { head, ...snapshot }, vault);
-      const added = metadata.listMetadata(list.name, listId)?.added;
+      const added = metadata.listMetadata(list.name, resolvedId)?.added;
       dates.before = added && Object.hasOwn(added, paperId) ? added[paperId] ?? null : null;
     }
   }
-  if (!dates?.written) await writePinned({
-    target: fixtureTarget, signal, baseline, local: change, checkOwnership, maxAttempts: 4, message: 'Update fixture paper',
-    acknowledge() { if (dates) dates.written = true; },
-    async merge(read, before, after) {
-      const { pair, papers, lists, text } = await readListInputs(read);
-      const paper = papers.find(row => row.id === paperId);
-      if (!paper || !owns(edit, before.fields, paper, lists, canonicalInterest)
-        || (after.fields.is_passed !== before.fields.is_passed && before.fields.is_hidden === undefined
-          && !canPass(paper, lists))) {
-        throw new Error('Paper action is stale');
-      }
-      const oldFields = { ...before.fields };
-      const newFields = { ...after.fields };
-      const files: { path: string; content: string }[] = [];
-      if (listId) {
-        if (after.list) {
-          if (lists[listId] || newListNameRefusal(after.list.name, lists, pair.rows)) throw new Error('List already exists');
-          const merged = mergeListDefinitions(text, new Map([[listId, { was: null, now: after.list }]]));
-          files.push({ path: readingListsPath, content: merged.text });
-        }
-        const list = destination(lists, listId, after.list);
-        if (!list) throw new Error('List is no longer available');
-        oldFields.user_lists = membership(paper, list.names);
-        newFields.user_lists = after.fields.user_lists ? list.name : '';
-      }
-      if (after.fields.match_strengths !== undefined) {
-        const interest = strengthInterest(edit, canonicalInterest);
-        oldFields.match_strengths = strengthEntries(paper.match_strengths ?? '', interest, canonicalInterest).join('|');
-        const value = strengthValue(after.fields.match_strengths, interest, canonicalInterest);
-        newFields.match_strengths = value ? `${interest}=${value}` : '';
-      }
-      const merged = mergePaperEdits(pair, new Map([[paperId, oldFields]]), new Map([[paperId, newFields]]), { interest: canonicalInterest });
-      files.push({ path: merged.file, content: new TextDecoder().decode(merged.bytes) });
-      return files;
-    },
-    async confirms(read, files) {
-      if (listId) return false;
-      return (await Promise.all(files.map(async file => (await read(file.path))?.text === file.content))).every(Boolean);
-    },
-  }, session.request);
-  if (listId && dates) {
+  if (!paperEditWritten(edit)) {
+    try {
+      await writePinned({
+        target: fixtureTarget, signal, baseline, local: change, checkOwnership, maxAttempts: 4, message: 'Update fixture paper',
+        acknowledge() { acknowledgePaperEdit(edit); },
+        async merge(read) {
+          const { pair, lists, text } = await readListInputs(read);
+          publication.prepare();
+          const merged = mergeCapturedPaperEdit(pair, lists, edit, canonicalInterest);
+          if (!merged) throw new Error('Paper action is stale');
+          const files = [{ path: merged.file, content: new TextDecoder().decode(merged.bytes) }];
+          if (listId && change.list) {
+            const id = paperEditListId(lists, edit);
+            if (!id || lists[id]?.created !== change.list.created) {
+              if (lists[listId] || newListNameRefusal(change.list.name, lists, pair.rows)) throw new Error('List already exists');
+              const definitions = mergeListDefinitions(text, new Map([[listId, { was: null, now: change.list }]]));
+              files.unshift({ path: readingListsPath, content: definitions.text });
+            }
+          }
+          return files;
+        },
+        async confirms(read, files) {
+          if (listId) return false;
+          return (await Promise.all(files.map(async file => (await read(file.path))?.text === file.content))).every(Boolean);
+        },
+      }, publication.request);
+    } catch (error) {
+      if (error === handoff) return 'paired';
+      throw error;
+    }
+  }
+  if (listId && dates && !writtenMembershipDates.has(edit)) {
     const head = await session.head();
     const snapshot = await readListInputs(path => session.readAt(head, path));
-    const list = destination(snapshot.lists, listId);
+    const resolvedId = paperEditListId(snapshot.lists, edit);
+    const list = destination(snapshot.lists, resolvedId);
     const paper = snapshot.papers.find(row => row.id === paperId);
     if (!list || !paper || !owns(edit, change.fields, paper, snapshot.lists, canonicalInterest)) return;
     const metadata = await openListMetadata(session, { head, ...snapshot }, vault);
-    const current = metadata.listMetadata(list.name, listId);
-    if (current && (Object.hasOwn(current.added, paperId) ? current.added[paperId] : null) !== dates.after) {
+    const current = metadata.listMetadata(list.name, resolvedId);
+    if (current) {
       await metadata.updateListMetadata(current, { added: { [paperId]: dates.after } });
+      writtenMembershipDates.add(edit);
     }
   }
 }

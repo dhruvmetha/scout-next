@@ -61,7 +61,6 @@ export function dailyRows(catalog: Catalog, current: Current | null, ledger: Dai
     row.interest_name === section.interest && row.relevance_mapping === section.level))
     .sort((a, b) => Number(b.level === 'definitely') - Number(a.level === 'definitely'));
   const papers = presentPapers(catalog);
-  const blocked = new Set(current.blocked);
   const cards = sections.flatMap(section => section.cards.flatMap((card, position) => {
     const paper = papers.get(card.paper);
     if (!paper) return [];
@@ -69,7 +68,7 @@ export function dailyRows(catalog: Catalog, current: Current | null, ledger: Dai
     const { strengths } = strengthView(paper, catalog);
     const strongest = confirmed.some(row => strengths.get(row.interest_name ?? '') === 'about') ? 'about' : 'partly';
     const matches = strengths.get(section.interest) === strongest;
-    const live = !word && matches && !blocked.has(card.pool);
+    const live = !word && matches;
     if (live) available.push({ ...card, position, day: current.day, interest: section.interest });
     return [{ card: { ...card, position }, section, word, matches, live } as const];
   }));
