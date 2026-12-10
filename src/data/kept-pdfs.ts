@@ -2,10 +2,9 @@ import { databaseTransaction, openDatabase } from '../platform/database';
 import { openStorageChannel, withStorageLock } from '../platform/storage';
 import { machineLanes, resolveListName, type readListDefinitions } from './formats/lists';
 import { readPaperNotes, type NotesIndex } from './formats/notes';
-import { isRecord, parseStrictJson } from './json';
+import { isRecord } from './json';
 import { type openFixtureLibrary, type openInspection } from './library';
-import { type NotesVault } from './notes-sync';
-import { decryptJson, encryptJson } from './vault';
+import { emptyPaperNotes, loadNotesFile, type NotesVault } from './notes-sync';
 
 type Fixture = ReturnType<typeof openFixtureLibrary>;
 type Session = Fixture | ReturnType<typeof openInspection>;
@@ -301,44 +300,21 @@ async function warmNotes(session: Fixture, inputs: KeptInputs, papers: readonly 
         || (!automatic(paper, state) && (await accessCopy(session, id)).meta?.how !== 'hand')) continue;
       const name = id + '.json';
       db = await openDatabase('scholar_notes', signal);
-      const before = await databaseTransaction(db, ['files'], 'readonly', tx => tx.objectStore('files').get(name), signal);
-      const local = isRecord(before) && isRecord(before.env) ? before.env : null;
-      const updated = typeof local?.updated === 'string' ? local.updated : '';
-      if (isRecord(before) && (before.dirty === true || updated >= (index.papers[id]?.updated ?? ''))) {
-        readPaperNotes(name, await decryptJson(key, local));
-        status.ready.add(id);
-        continue;
-      }
-      const head = await session.head();
-      signal.throwIfAborted();
-      const file = await session.readAt(head, 'annotations/' + name);
-      signal.throwIfAborted();
-      const env = file ? parseStrictJson(file.text ?? '') : await encryptJson(key, { v: 1, id, entries: [], annos: [], ink: [], deleted: {} });
-      if (!isRecord(env) || typeof env.updated !== 'string') continue;
-      if (file) readPaperNotes(name, await decryptJson(key, env));
-      if (before !== undefined && (!file || env.updated < updated)) {
-        readPaperNotes(name, await decryptJson(key, local));
-        status.ready.add(id);
-        continue;
-      }
-      const hand = (await accessCopy(session, id)).meta?.how === 'hand';
-      const saved = { result: false };
-      await databaseTransaction(db, ['files'], 'readwrite', tx => {
-        const store = tx.objectStore('files');
-        const read = store.get(name);
-        read.onsuccess = () => {
-          const state = inputs.current();
-          const paper = state.papers.get(id);
-          if (signal.aborted || notes.current()?.vault.generation !== generation || !state.online || paper?.src !== src
-            || !canKeep(paper) || (!automatic(paper, state) && !hand)) return;
-          const row: unknown = read.result;
-          if (JSON.stringify(row) !== JSON.stringify(before)) return;
-          store.put({ env, sha: file?.sha ?? null, base: file ? env.updated : null, dirty: false }, name);
-          saved.result = true;
-        };
-        return undefined;
-      }, signal);
-      if (saved.result) status.ready.add(id);
+      await loadNotesFile(db, session, name, {
+        key, signal, validate: value => readPaperNotes(name, value), empty: emptyPaperNotes(id),
+      }, {
+        kind: 'warm', freshSince: index.papers[id]?.updated ?? '',
+        async prepareWrite() {
+          const hand = (await accessCopy(session, id)).meta?.how === 'hand';
+          return () => {
+            const state = inputs.current();
+            const paper = state.papers.get(id);
+            return notes.current()?.vault.generation === generation && state.online && paper?.src === src
+              && canKeep(paper) && (automatic(paper, state) || hand);
+          };
+        },
+      });
+      status.ready.add(id);
     } catch {
       // Leave failed reads eligible for the next reconciliation.
     } finally {

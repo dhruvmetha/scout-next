@@ -1,16 +1,15 @@
-import { databaseTransaction, openDatabase } from '../platform/database';
+import { openDatabase } from '../platform/database';
 import { canonicalJson } from './canonical-json';
 import {
   encodePaperNotes, indexCounts, mergeNotesIndex, mergePaperNotes, readNotesIndex, readPaperNotes,
   type NotesIndex, type PaperNotes,
 } from './formats/notes';
-import { parseStrictJson } from './json';
 import { type openFixtureLibrary } from './library';
 import {
-  readLocalNotesFile, localUploadRemoved, noteRevision, notesFileLimit, readNoteUndoGuards, readStoredPaperNotes,
-  uploadStateFile, type NotesVault,
+  compareAndWriteNotesFiles, emptyPaperNotes, loadNotesFile, localUploadRemoved, noteRevision, notesFileLimit, readNoteUndoGuards,
+  readStoredPaperNotes, uploadStateFile, type NotesVault, type readLocalNotesFile,
 } from './notes-sync';
-import { decryptJson, encryptJson } from './vault';
+import { encryptJson } from './vault';
 
 type FixtureSession = ReturnType<typeof openFixtureLibrary>;
 type Collection = 'entries' | 'annos' | 'ink';
@@ -41,10 +40,6 @@ const pendingUndo = new WeakMap<NotesVault['generation'], {
   operations: Map<string, ItemUndo | ColorUndo>;
 }>();
 
-function emptyPaper(id: string): PaperNotes {
-  return { v: 1, id, entries: [], annos: [], ink: [], deleted: {} };
-}
-
 function nextStamp(...previous: (string | undefined)[]) {
   const times = previous.flatMap(value => value && Number.isFinite(Date.parse(value)) ? [Date.parse(value) + 1] : []);
   return new Date(Math.max(Date.now(), ...times)).toISOString();
@@ -64,7 +59,7 @@ export function openReaderNotes(session: FixtureSession, vault: NotesVault, pape
   const notesVault = { key, generation, meta: { salt: vault.meta.salt } };
   const signal = AbortSignal.any([session.signal, generation.signal]);
   signal.throwIfAborted();
-  readPaperNotes(paperId + '.json', emptyPaper(paperId));
+  readPaperNotes(paperId + '.json', emptyPaperNotes(paperId));
 
   let scope = pendingUndo.get(generation);
   if (!scope) {
@@ -87,73 +82,17 @@ export function openReaderNotes(session: FixtureSession, vault: NotesVault, pape
     }
   }
 
-  async function compareAndWrite(
-    db: IDBDatabase, captured: ReadonlyMap<string, unknown>, replacements: ReadonlyMap<string, unknown>,
-  ) {
-    return await databaseTransaction(db, ['files'], 'readwrite', tx => {
-      const result = { result: false };
-      const store = tx.objectStore('files');
-      let remaining = captured.size;
-      let matches = true;
-      for (const [name, expected] of captured) {
-        const get = store.get(name);
-        get.onsuccess = () => {
-          matches &&= JSON.stringify(get.result) === JSON.stringify(expected);
-          if (--remaining !== 0 || !matches || signal.aborted) return;
-          for (const [name, row] of replacements) store.put(row, name);
-          result.result = true;
-        };
-      }
-      return result;
-    }, signal) === true;
-  }
-
-  async function load<T>(
-    db: IDBDatabase, name: string, validate: (value: unknown, iv: string) => T, empty: T, showCached?: (value: T) => void,
-  ) {
-    for (;;) {
-      const captured = await databaseTransaction(db, ['files'], 'readonly', tx => tx.objectStore('files').get(name), signal);
-      const row = captured === undefined ? undefined : readLocalNotesFile(captured);
-      const local = row && validate(await decryptJson(key, row.env), row.env.iv);
-      let record = row;
-      let value = local ?? empty;
-      const before = new Map([[name, captured]]);
-      if (!row?.dirty) {
-        if (local !== undefined && showCached) {
-          if (!await compareAndWrite(db, before, new Map())) continue;
-          signal.throwIfAborted();
-          showCached(local);
-        }
-        try {
-          const remote = await session.readAt(await session.head(), 'annotations/' + name);
-          if (remote && remote.sha !== row?.sha) {
-            const env = parseStrictJson(remote.text ?? '');
-            const remoteRow = readLocalNotesFile({ env, sha: remote.sha, base: null, dirty: false });
-            const decoded = validate(await decryptJson(key, env), remoteRow.env.iv);
-            if (!row || remoteRow.env.updated >= row.env.updated) {
-              record = { ...remoteRow, base: remoteRow.env.updated };
-              value = decoded;
-            }
-          }
-        } catch (error) {
-          if (row === undefined) throw error;
-        }
-      }
-      signal.throwIfAborted();
-      const changed = record !== row;
-      if (await compareAndWrite(db, before, changed ? new Map([[name, record]]) : new Map())) {
-        return { value, row: record, captured: changed ? record : captured };
-      }
-    }
-  }
-
   function loadPaper(db: IDBDatabase, id: string, showCached?: (value: PaperNotes) => void) {
     const name = id + '.json';
-    return load(db, name, (value, iv) => readStoredPaperNotes(name, value, iv, generation), emptyPaper(id), showCached);
+    return loadNotesFile(db, session, name, {
+      key, signal, validate: (value, iv) => readStoredPaperNotes(name, value, iv, generation), empty: emptyPaperNotes(id),
+    }, { kind: 'reader', ...(showCached && { showCached }) });
   }
 
   function loadIndex(db: IDBDatabase) {
-    return load(db, indexName, readNotesIndex, { v: 1, papers: {}, colors: {} });
+    return loadNotesFile(db, session, indexName, {
+      key, signal, validate: readNotesIndex, empty: { v: 1, papers: {}, colors: {} },
+    }, { kind: 'reader' });
   }
 
   async function stage(value: unknown, previous?: ReturnType<typeof readLocalNotesFile>, undo = previous?.undo) {
@@ -249,7 +188,7 @@ export function openReaderNotes(session: FixtureSession, vault: NotesVault, pape
         ]);
         const before = new Map([[name, paper.captured], [indexName, index.captured]]);
         const after = new Map<string, unknown>([[name, paperRow], [indexName, indexRow]]);
-        if (await compareAndWrite(db, before, after)) {
+        if (await compareAndWriteNotesFiles(db, before, after, signal) === 'matched') {
           const operation = removed ? null : { paperId: id, collection, itemId, prior, refs, owner: await noteRevision(merged, itemId) };
           return { saved: true, pending: true, operation };
         }
@@ -294,7 +233,7 @@ export function openReaderNotes(session: FixtureSession, vault: NotesVault, pape
         }
         const undo = Object.keys(guards).length ? await encryptJson(key, guards) : null;
         const replacement = await stage(edited, row, undo);
-        if (await compareAndWrite(db, new Map([[indexName, captured]]), new Map([[indexName, replacement]]))) {
+        if (await compareAndWriteNotesFiles(db, new Map([[indexName, captured]]), new Map([[indexName, replacement]]), signal) === 'matched') {
           return { colors: edits.map(([name, label]) => ({ name, label, prior: before[name] })), at };
         }
       }

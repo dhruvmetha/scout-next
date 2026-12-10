@@ -1,6 +1,6 @@
 import type { Catalog } from './catalog';
 import { interestNames, mergeInterests, readInterests, type InterestEdit, type InterestInverse } from './formats/directories';
-import type { openFixtureLibrary } from './library';
+import { fixtureTarget, type openFixtureLibrary } from './library';
 import { writePinned } from './pinned-write';
 
 type Session = ReturnType<typeof openFixtureLibrary>;
@@ -13,7 +13,6 @@ type Action =
   | { kind: 'approve' | 'dismiss' | 'remove' | 'restore'; name: string };
 
 const path = 'interests_database.csv';
-const target = Object.freeze({ repo: 'example-owner/fixture-library', branch: 'main' });
 const noChange = new Error('No interest change');
 const status = { approve: 'confirmed', dismiss: 'rejected', remove: 'rejected', restore: 'confirmed' } as const;
 
@@ -66,7 +65,7 @@ export function createInterestActions(session: Session) {
   let tail = Promise.resolve();
 
   function stage(kind: CapturedInterestEdit['kind'], edits: readonly InterestEdit[], inverse: readonly InterestInverse[]) {
-    const operation = { operationId: crypto.randomUUID(), signal, target, kind, edits };
+    const operation = { operationId: crypto.randomUUID(), signal, target: fixtureTarget, kind, edits };
     const entry: Entry = { operation, inverse, pending: true, undoable: true };
     entries.set(operation.operationId, entry);
     return entry;
@@ -165,7 +164,7 @@ export function createInterestActions(session: Session) {
     }
 
     function checkOwnership() {
-      if (operation.signal !== signal || operation.target.repo !== target.repo || operation.target.branch !== target.branch) {
+      if (operation.signal !== signal || operation.target.repo !== fixtureTarget.repo || operation.target.branch !== fixtureTarget.branch) {
         throw new Error('Fixture session changed');
       }
       signal.throwIfAborted();
@@ -178,7 +177,7 @@ export function createInterestActions(session: Session) {
     running = entry;
     try {
       await writePinned({
-        target, signal, baseline: null, local: edits, checkOwnership,
+        target: fixtureTarget, signal, baseline: null, local: edits, checkOwnership,
         maxAttempts: 3, message: 'Update fixture interests',
         acknowledge() { acknowledged = candidate; },
         async merge(read, _baseline, submitted) {

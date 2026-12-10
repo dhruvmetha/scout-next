@@ -4,7 +4,7 @@ import { canonicalJson } from './canonical-json';
 import { encodePaperNotes, indexCounts, mergeNotesIndex, mergePaperNotes, readNotesIndex, readPaperNotes, type NotesIndex, type PaperNotes } from './formats/notes';
 import { mergeUploadState, validateUploadState } from './formats/upload-state';
 import { hex } from './git-blob';
-import { type GitHubRequest } from './github';
+import { type githubReader, type GitHubRequest } from './github';
 import { isRecord, parseStrictJson } from './json';
 import { writePinned, type PinnedOperation } from './pinned-write';
 import { decryptJson, encryptJson } from './vault';
@@ -24,6 +24,10 @@ type NoteUndoGuards = Record<string, {
 }>;
 
 export const notesFileLimit = 4 * 1024 * 1024;
+
+export function emptyPaperNotes(id: string): PaperNotes {
+  return { v: 1, id, entries: [], annos: [], ink: [], deleted: {} };
+}
 
 export async function noteRevision(paper: PaperNotes, id: string): Promise<NoteRevision> {
   const item = [...paper.entries, ...paper.annos, ...paper.ink].find(item => item.id === id);
@@ -126,6 +130,99 @@ export function readLocalNotesFile(value: unknown): LocalFile {
     dirty: value.dirty, ...(value.sha === undefined ? {} : { sha: value.sha }),
     ...(value.undo === undefined ? {} : { undo: value.undo }),
   };
+}
+
+export async function compareAndWriteNotesFiles(
+  db: IDBDatabase, captured: ReadonlyMap<string, unknown>, replacements: ReadonlyMap<string, unknown>,
+  signal: AbortSignal, canWrite?: () => boolean,
+) {
+  const outcome: { status: 'matched' | 'changed' | 'ineligible' } = { status: 'changed' };
+  await databaseTransaction(db, ['files'], 'readwrite', tx => {
+    const store = tx.objectStore('files');
+    let remaining = captured.size;
+    let matches = true;
+    for (const [name, expected] of captured) {
+      const get = store.get(name);
+      get.onsuccess = () => {
+        matches &&= JSON.stringify(get.result) === JSON.stringify(expected);
+        if (--remaining !== 0 || signal.aborted) return;
+        if (canWrite?.() === false) {
+          outcome.status = 'ineligible';
+          return;
+        }
+        if (!matches) return;
+        for (const [name, row] of replacements) store.put(row, name);
+        outcome.status = 'matched';
+      };
+    }
+    return undefined;
+  }, signal);
+  return outcome.status;
+}
+
+export async function loadNotesFile<T>(
+  db: IDBDatabase, session: Pick<ReturnType<typeof githubReader>, 'head' | 'readAt'>, name: string,
+  { key, signal, validate, empty }: { key: CryptoKey; signal: AbortSignal; validate: (value: unknown, iv: string) => T; empty: T },
+  policy: { kind: 'reader'; showCached?: (value: T) => void } | { kind: 'list'; head?: string } |
+    { kind: 'warm'; freshSince: string; prepareWrite: () => Promise<() => boolean> },
+) {
+  let useCurrent = false;
+  for (;;) {
+    const captured = await databaseTransaction(db, ['files'], 'readonly', tx => tx.objectStore('files').get(name), signal);
+    // A validated remote can replace an explicitly clean cache with a damaged envelope.
+    const cleanWarm = policy.kind === 'warm' && isRecord(captured) && captured.dirty === false;
+    let row = captured === undefined || cleanWarm ? undefined : readLocalNotesFile(captured);
+    const cachedEnvelope = isRecord(captured) ? captured.env : undefined;
+    const updated = isRecord(cachedEnvelope) && typeof cachedEnvelope.updated === 'string' ? cachedEnvelope.updated : '';
+    const decode = async (row: LocalFile) => validate(await decryptJson(key, row.env), row.env.iv);
+    const before = new Map([[name, captured]]);
+    let replacement: LocalFile | undefined;
+    let value: T | undefined = row && policy.kind === 'reader' ? await decode(row) : undefined;
+    if (!row?.dirty && !(policy.kind === 'warm' && captured !== undefined && (useCurrent || updated >= policy.freshSince))) {
+      if (value !== undefined && policy.kind === 'reader' && policy.showCached) {
+        if (await compareAndWriteNotesFiles(db, before, new Map(), signal) !== 'matched') continue;
+        signal.throwIfAborted();
+        policy.showCached(value);
+      }
+      try {
+        const head = (policy.kind === 'list' ? policy.head : undefined) ?? await session.head();
+        signal.throwIfAborted();
+        const remote = await session.readAt(head, folder + name);
+        signal.throwIfAborted();
+        if (remote && (policy.kind !== 'reader' || remote.sha !== row?.sha)) {
+          const env = parseStrictJson(remote.text ?? '');
+          const candidate = readLocalNotesFile({ env, sha: remote.sha, base: null, dirty: false });
+          const newer = captured === undefined || candidate.env.updated >= updated;
+          if (newer || policy.kind !== 'list') {
+            const decoded = await decode(candidate);
+            if (newer) {
+              replacement = { ...candidate, base: candidate.env.updated };
+              value = decoded;
+            }
+          }
+        } else if (captured === undefined && policy.kind === 'warm') {
+          replacement = { env: await encryptJson(key, empty), sha: null, base: null, dirty: false };
+          value = empty;
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        if (captured === undefined) throw error;
+      }
+    }
+    if (value === undefined && captured !== undefined) {
+      row ??= readLocalNotesFile(captured);
+      value = await decode(row);
+    }
+    signal.throwIfAborted();
+    const canWrite = policy.kind === 'warm' ? await policy.prepareWrite() : undefined;
+    const result = await compareAndWriteNotesFiles(db, before, replacement ? new Map([[name, replacement]]) : new Map(), signal, canWrite);
+    if (result === 'matched') {
+      return { value: value ?? empty, row: replacement ?? row, captured: replacement ?? captured };
+    }
+    if (result === 'ineligible') throw new Error('Notes warming is no longer eligible');
+    // Classic keeps the concurrent row when a warm loses its write.
+    useCurrent = policy.kind === 'warm';
+  }
 }
 
 async function snapshot(db: IDBDatabase, signal: AbortSignal) {

@@ -111,7 +111,34 @@ test('warming preserves a concurrent metadata-only change to the cached note', a
   const changed = { ...cached, base: cached.env.updated, sha: '1'.repeat(40) };
   onRead.mockImplementationOnce(() => { stores.files?.set('moon.json', changed); });
   await reconcileKept(session, inputs);
+  await reconcileKept(session, inputs);
   expect(stores.files?.get('moon.json')).toEqual(changed);
+});
+
+test.each(['fresh', undefined] as const)('warming retries a deleted cache row with remote %s', async (remote) => {
+  const { inputs, session, cached, onRead } = await noteFixture(remote);
+  stores.files?.set('moon.json', cached);
+  onRead.mockImplementationOnce(() => { stores.files?.delete('moon.json'); });
+  await reconcileKept(session, inputs);
+  expect(stores.files?.get('moon.json')).toMatchObject({ dirty: false, base: remote ? '2001-02-04T00:00:00.000Z' : null });
+});
+
+test('warming replaces stale clean ciphertext that has no IV', async () => {
+  const { inputs, session, cached } = await noteFixture('fresh');
+  const { ct, updated } = cached.env;
+  stores.files?.set('moon.json', { ...cached, env: { v: 1, ct, updated } });
+  await reconcileKept(session, inputs);
+  expect(stores.files?.get('moon.json')).toMatchObject({ env: { iv: cached.env.iv, updated: '2001-02-04T00:00:00.000Z' } });
+});
+
+test('warming accepts validated cached notes when refreshing fails', async () => {
+  const { inputs, session, cached, onRead } = await noteFixture('fresh');
+  stores.files?.set('moon.json', cached);
+  onRead.mockImplementationOnce(() => { throw new Error('Fixture offline'); });
+  await reconcileKept(session, inputs);
+  await reconcileKept(session, inputs);
+  expect(onRead).toHaveBeenCalledOnce();
+  expect(stores.files?.get('moon.json')).toEqual(cached);
 });
 
 test('warming retries on reconnect in the same vault generation', async () => {

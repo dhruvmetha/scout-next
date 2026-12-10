@@ -1,13 +1,14 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fixtureGit } from '../../src/data/fixture-git';
-import { readPaperNotes } from '../../src/data/formats/notes';
+import { readNotesIndex, readPaperNotes } from '../../src/data/formats/notes';
 import { githubReader, type GitHubRequest } from '../../src/data/github';
 import { isRecord } from '../../src/data/json';
 import { openFixtureLibrary } from '../../src/data/library';
-import { flushNotes } from '../../src/data/notes-sync';
+import { flushNotes, loadNotesFile } from '../../src/data/notes-sync';
 import { writePinned } from '../../src/data/pinned-write';
 import { openReaderNotes } from '../../src/data/reader-notes';
 import { createVault, decryptJson, encryptJson, unlockVault } from '../../src/data/vault';
+import { openDatabase } from '../../src/platform/database';
 
 const stores = {
   scholar_notes: new Map<string, unknown>(),
@@ -72,7 +73,7 @@ const notes = (...ids: string[]) => ({
     id, text: id, created: '2001-02-0' + String(day + 3), updated: at,
   })), annos: [], ink: [], deleted: {},
 });
-const counts = (papers: Record<string, { g: number; updated: string }>) => ({ v: 1, papers, colors: {} });
+const counts = (papers: Record<string, { g: number; updated: string }>) => ({ v: 1 as const, papers, colors: {} });
 
 async function history(files: Record<string, object> = {}, metadata: object | null = meta) {
   const contents: Record<string, string> = {};
@@ -391,6 +392,33 @@ test('a malformed remote revision falls back to the validated clean local copy',
   expect(saved.local).toBe('saved');
   expect(await saved.sync).toBe('pending');
   generation.abort();
+});
+
+test('a first list index fetch remains available offline', async () => {
+  const { generation, reader, initial } = await history({ [index]: counts({ 'synthetic-001': { g: 1, updated: at } }) });
+  const { signal } = generation;
+  const db = await openDatabase('scholar_notes', signal);
+  const options = { key, signal, validate: readNotesIndex, empty: counts({}) };
+  await loadNotesFile(db, reader, index, options, { kind: 'list', head: initial });
+  vi.spyOn(reader, 'head').mockRejectedValueOnce(new Error('Fixture offline'));
+  const { value } = await loadNotesFile(db, reader, index, options, { kind: 'list' });
+  expect(value.papers).toEqual({ 'synthetic-001': { g: 1, updated: at } });
+});
+
+test('a list index read returns the dirty edit that lands during its fetch', async () => {
+  const { generation, reader, initial } = await history({ [index]: counts({ 'synthetic-001': { g: 1, updated: at } }) });
+  const { signal } = generation;
+  const db = await openDatabase('scholar_notes', signal);
+  const readAt = reader.readAt;
+  vi.spyOn(reader, 'readAt').mockImplementationOnce(async (head, path) => {
+    const remote = await readAt(head, path);
+    await dirty(index, counts({ 'synthetic-002': { g: 2, updated: at } }));
+    return remote;
+  });
+  const { value } = await loadNotesFile(db, reader, index, {
+    key, signal, validate: readNotesIndex, empty: counts({}),
+  }, { kind: 'list', head: initial });
+  expect(value.papers).toEqual({ 'synthetic-002': { g: 2, updated: at } });
 });
 
 test('serves a clean cached note while its remote revalidation is in flight', async () => {

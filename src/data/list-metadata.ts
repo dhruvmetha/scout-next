@@ -1,20 +1,19 @@
-import { databaseTransaction, openDatabase } from '../platform/database';
+import { openDatabase } from '../platform/database';
 import { readStorage, withStorageLock, writeStorage } from '../platform/storage';
 import { type Catalog } from './catalog';
 import { interestFields, machineLanes, mergeListDefinitions, readListDefinitions, readingListsPath, resolveListName } from './formats/lists';
 import { mergeNotesIndex, readNotesIndex, type NotesIndex } from './formats/notes';
-import { isRecord, parseStrictJson } from './json';
-import { type openFixtureLibrary } from './library';
-import { readLocalNotesFile, type NotesVault } from './notes-sync';
+import { isRecord } from './json';
+import { fixtureTarget, type openFixtureLibrary } from './library';
+import { compareAndWriteNotesFiles, loadNotesFile, type NotesVault } from './notes-sync';
 import { writePinned } from './pinned-write';
-import { decryptJson, encryptJson } from './vault';
+import { encryptJson } from './vault';
 
 const metaKey = 'scholar_list_meta_v1';
 const evidenceKey = 'scholar_list_evidence_v1';
 const index = '_index.json';
 const toRead = 'To read';
 const readingList = 'Reading list';
-const target = { repo: 'example-owner/fixture-library', branch: 'main' };
 const emptyIndex: NotesIndex = { v: 1, papers: {} };
 const exclusionLimit = 500;
 
@@ -118,31 +117,15 @@ export async function openListMetadata(
     }
   }
 
-  async function readIndex(db: IDBDatabase, key: CryptoKey, head?: string) {
-    const stored = await databaseTransaction(db, ['files'], 'readonly', tx => tx.objectStore('files').get(index), notesSignal);
-    const cached = stored === undefined ? undefined : readLocalNotesFile(stored);
-    if (!cached?.dirty) {
-      try {
-        const file = await session.readAt(head ?? await session.head(), 'annotations/' + index);
-        if (file) {
-          const env = parseStrictJson(file.text ?? '');
-          if (!isRecord(env) || !isDate(env.updated)) throw new Error('Invalid encrypted notes index');
-          if (!cached || env.updated >= cached.env.updated) {
-            return { stored, value: readNotesIndex(await decryptJson(key, env)), base: env.updated };
-          }
-        }
-      } catch (error) {
-        notesSignal?.throwIfAborted();
-        if (!cached) throw error;
-      }
-    }
-    return { stored, value: cached ? readNotesIndex(await decryptJson(key, cached.env)) : emptyIndex, base: cached?.base ?? null };
+  function readIndex(db: IDBDatabase, key: CryptoKey, signal: AbortSignal, head?: string) {
+    return loadNotesFile(db, session, index, { key, signal, validate: readNotesIndex, empty: emptyIndex },
+      { kind: 'list', ...(head !== undefined && { head }) });
   }
 
   if (vault && notesSignal && !notesSignal.aborted) {
     const db = await openDatabase('scholar_notes', notesSignal);
     try {
-      encrypted = (await readIndex(db, vault.key, catalog.head)).value.lists;
+      encrypted = (await readIndex(db, vault.key, notesSignal, catalog.head)).value.lists;
       notesSignal.throwIfAborted();
     } finally {
       db.close();
@@ -190,23 +173,11 @@ export async function openListMetadata(
       const db = await openDatabase('scholar_notes', notesSignal);
       try {
         for (;;) {
-          const { stored, value, base } = await readIndex(db, editVault.key);
+          const { captured, value, row } = await readIndex(db, editVault.key, notesSignal);
           const { lists: merged } = mergeNotesIndex(value, { ...emptyIndex, lists: changes(value) });
           const env = await encryptJson(editVault.key, { ...value, lists: merged });
-          const changed = await databaseTransaction(db, ['files'], 'readwrite', tx => {
-            const store = tx.objectStore('files');
-            const read = store.get(index);
-            const result = { result: false };
-            read.onsuccess = () => {
-              // Encryption can yield to an independent note save.
-              const latest: unknown = read.result;
-              if (JSON.stringify(latest) !== JSON.stringify(stored)) return;
-              store.put({ env, base, dirty: true, sha: null }, index);
-              result.result = true;
-            };
-            return result;
-          }, notesSignal);
-          if (changed) {
+          const replacement = { env, base: row?.base ?? null, dirty: true, sha: null };
+          if (await compareAndWriteNotesFiles(db, new Map([[index, captured]]), new Map([[index, replacement]]), notesSignal) === 'matched') {
             encrypted = merged;
             break;
           }
@@ -293,7 +264,7 @@ export async function openListMetadata(
         const next = { ...baseline, ...choice, name: captured.name, names: captured.names, created, at, deleted: false };
         let pending = lists;
         await writePinned({
-          target, signal, maxAttempts: 4, message: 'Update reading list metadata', baseline, local: next,
+          target: fixtureTarget, signal, maxAttempts: 4, message: 'Update reading list metadata', baseline, local: next,
           checkOwnership: () => { signal.throwIfAborted(); },
           async merge(read, was, now) {
             const text = (await read(readingListsPath))?.text ?? null;
