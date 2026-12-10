@@ -11,6 +11,7 @@ const meta = {
     viewport: {
       options: {
         phone: { name: 'Phone', styles: { width: '390px', height: '640px' } },
+        tallPhone: { name: 'Tall phone', styles: { width: '390px', height: '820px' } },
         wide: { name: 'Wide', styles: { width: '1180px', height: '820px' } },
       },
     },
@@ -53,6 +54,8 @@ const meta = {
       <FiltersPanel
         {...args}
         open={open}
+        appliedCount={applied.interestIds.length + applied.venueIds.length + (applied.listIds?.length ?? 0)
+          + Number(applied.year.mode !== 'any') + Number(!!applied.show && applied.show !== 'all')}
         interests={args.interests.map((choice) => ({
           ...choice,
           checked: draft.interestIds.includes(choice.id),
@@ -90,10 +93,26 @@ async function filters(canvasElement: HTMLElement) {
 }
 
 export const PhoneForm: Story = {
+  args: { venues: meta.args.venues.slice(0, 1) },
+  globals: { viewport: { value: 'tallPhone' } },
+  beforeEach: ({ canvasElement }) => {
+    const { style } = canvasElement.ownerDocument.documentElement;
+    style.setProperty('--safe-area-top', '24px');
+    style.setProperty('--safe-area-bottom', '34px');
+    return () => {
+      style.removeProperty('--safe-area-top');
+      style.removeProperty('--safe-area-bottom');
+    };
+  },
   play: async ({ canvasElement }) => {
     const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Filters' });
+    await expect(dialog.offsetTop).toBe(24);
     await expect(dialog.offsetTop + dialog.offsetHeight).toBe(window.innerHeight);
     const panel = within(dialog);
+    const apply = panel.getByRole('button', { name: 'Show 1 paper' });
+    await waitFor(async () => {
+      await expect(apply.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight - 34);
+    });
     await expect(panel.getAllByRole('group')).toEqual(
       ['Interest', 'Venue', 'Year'].map((name) => panel.getByRole('group', { name })),
     );
@@ -114,7 +133,7 @@ export const SearchForm: Story = {
   args: {
     interests: meta.args.interests.filter(({ group }) => group === 'Core'),
     show: 'all',
-    lists: [{ id: 'field-notes', label: 'Field notes', count: 2, checked: false }],
+    lists: [{ id: 'field-notes', label: 'Field notes', checked: false }],
   },
   play: async ({ args, canvasElement, userEvent }) => {
     const panel = await filters(canvasElement);
@@ -129,7 +148,9 @@ export const SearchForm: Story = {
     await expect(show.getByRole('radio', { name: 'All' })).toBeChecked();
     await userEvent.click(show.getByRole('radio', { name: 'Unread' }));
     await expect(show.getByRole('radio', { checked: true })).toBe(show.getByRole('radio', { name: 'Unread' }));
-    const list = within(panel.getByRole('group', { name: 'Lists' })).getByRole('checkbox', { name: 'Field notes 2' });
+    await expect(panel.getByRole('checkbox', { name: 'Mapping 1' })).toBeVisible();
+    await expect(panel.getByRole('checkbox', { name: 'Orbit Workshop 1' })).toBeVisible();
+    const list = within(panel.getByRole('group', { name: 'Lists' })).getByRole('checkbox', { name: 'Field notes' });
     await userEvent.click(list);
     await expect(list).toBeChecked();
     await expect(args.onDraftChange.mock.calls).toEqual([
@@ -146,6 +167,7 @@ export const WideForm: Story = {
     const page = within(canvasElement.ownerDocument.body);
     const dialog = await page.findByRole('dialog', { name: 'Filters' });
     const trigger = within(canvasElement).getByRole('button', { name: 'Filters' });
+    await expect(within(trigger).getByText('2')).toBeVisible();
     await waitFor(async () => {
       const panel = dialog.getBoundingClientRect();
       const opener = trigger.getBoundingClientRect();
@@ -153,10 +175,14 @@ export const WideForm: Story = {
       await expect(panel.top - opener.bottom).toBeLessThanOrEqual(8);
       await expect(panel.left).toBeLessThan(opener.right);
     });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Show 1 paper' }));
+    const panel = within(dialog);
+    await userEvent.click(panel.getByRole('checkbox', { name: 'Mapping 1' }));
+    await expect(within(trigger).getByText('2')).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Show 1 paper' }));
     await expect(args.onApply).toHaveBeenCalledTimes(1);
     await expect(args.onDismiss).not.toHaveBeenCalled();
     await waitFor(async () => { await expect(page.queryByRole('dialog', { name: 'Filters' })).not.toBeInTheDocument(); });
+    await expect(within(trigger).getByText('1')).toBeVisible();
     await userEvent.click(trigger);
     await page.findByRole('dialog', { name: 'Filters' });
   },
@@ -256,6 +282,8 @@ export const NoPapersMatch: Story = {
     await userEvent.click(panel.getByRole('checkbox', { name: 'Planning 0' }));
     const apply = panel.getByRole('button', { name: 'No papers match' });
     await expect(apply).toBeDisabled();
+    apply.focus();
+    await expect(apply).not.toHaveFocus();
     await userEvent.click(apply);
     await expect(args.onApply).not.toHaveBeenCalled();
   },

@@ -105,9 +105,18 @@
   overflow-wrap: anywhere;
 }
 
-.chip:has(> .icon) {
+.chip:has(> .button) {
   padding-block: var(--space-0);
   padding-inline-end: var(--space-0);
+}
+
+.chip:has(> .button:first-child) {
+  padding-inline-start: var(--space-0);
+}
+
+.chip > .button:first-child {
+  font: inherit;
+  letter-spacing: inherit;
 }
 
 @media (pointer: fine) {
@@ -120,7 +129,7 @@
     min-inline-size: var(--size-target-pointer);
   }
 
-  .chip > .icon {
+  .chip > .button {
     min-inline-size: var(--size-target-compact);
     min-block-size: var(--size-target-compact);
   }

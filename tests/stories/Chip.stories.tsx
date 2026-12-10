@@ -32,3 +32,28 @@ export const Removable: Story = {
     await expect(args.onRemove).toHaveBeenCalledTimes(1);
   },
 };
+
+export const OpenAndRemove: Story = {
+  args: { onOpen: fn(), onRemove: fn() },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const open = canvas.getByRole('button', { name: 'Robotics' });
+    const remove = canvas.getByRole('button', { name: 'Remove Robotics' });
+    const target = matchMedia('(pointer: fine)').matches ? 32 : 44;
+    const { width, height } = open.getBoundingClientRect();
+    await expect(width).toBeGreaterThanOrEqual(target);
+    await expect(height).toBeGreaterThanOrEqual(target);
+    open.focus();
+    await userEvent.tab();
+    await expect(remove).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect(open).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onOpen).toHaveBeenCalledTimes(1);
+    await expect(args.onRemove).not.toHaveBeenCalled();
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onOpen).toHaveBeenCalledTimes(1);
+    await expect(args.onRemove).toHaveBeenCalledTimes(1);
+  },
+};

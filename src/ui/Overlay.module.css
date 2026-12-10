@@ -71,6 +71,10 @@
   box-shadow: var(--elevation-sheet);
 }
 
+.sheet[data-full-height="true"] {
+  inset-block-start: var(--safe-area-top);
+}
+
 .sheet[data-state="open"] {
   animation: slide-up var(--duration-sheet) var(--easing-standard);
 }
