@@ -42,7 +42,7 @@ function isList(value: unknown, cap: number): value is unknown[] {
   return Array.isArray(value) && value.length <= cap;
 }
 
-function activityText(value: unknown, max: number, min = 1) {
+function activityText(value: unknown, max: number, min = 1): value is string {
   if (typeof value !== 'string' || !value.isWellFormed() || /(?![\u0080-\u009f])\p{Cc}/u.test(value)) return false;
   const length = Array.from(value).length;
   return length >= min && length <= max;
@@ -52,56 +52,73 @@ function uniqueField(entries: readonly Record<string, unknown>[], key: string) {
   return new Set(entries.map(entry => entry[key])).size === entries.length;
 }
 
+function hasCounts<Key extends string>(value: unknown, keys: readonly Key[]): value is Record<Key, number> {
+  return hasKeys(value, keys) && Object.values(value).every(isCount);
+}
+
+type ActivityExample = { title: string; why: string };
+type ActivityPerson = { key: string; name: string };
+
 export function readActivity(bytes: Uint8Array) {
   const doc = readObject(bytes, 64 * 1024, true);
-  const v2 = doc.format === 'scout-activity-v2';
+  const { format, window_days, added, turned_away: turned, examples, suggested, problems, people, generated_at: at } = doc;
+  const v2 = format === 'scout-activity-v2';
   const fields = ['format', 'generated_at', 'window_days', 'added', 'turned_away', 'examples', 'suggested', 'problems'];
-  const sources = ['quickread', 'harvest', 'survey', 'manual', 'unknown'];
-  if (v2) {
-    fields.push('people');
-    sources.push('follow');
-  }
-  const { added, turned_away: turned, examples, suggested, problems, people, generated_at: at } = doc;
-  if (!hasKeys(doc, fields) || (!v2 && doc.format !== 'scout-activity-v1') || doc.window_days !== 7 || !isStamp(at)) {
+  if (!hasKeys(doc, v2 ? [...fields, 'people'] : fields) || (!v2 && format !== 'scout-activity-v1')
+    || window_days !== 7 || !isStamp(at)) {
     throw new Error('Invalid activity snapshot');
   }
-  if (!hasKeys(added, ['total', 'by_source']) || !isCount(added.total) || !hasKeys(added.by_source, sources)) {
+  if (!hasKeys(added, ['total', 'by_source']) || !isCount(added.total)) {
     throw new Error('Invalid activity additions');
   }
-  const counts = Object.values(added.by_source);
-  if (!counts.every(isCount) || counts.reduce((sum, count) => sum + count, 0) !== added.total
+  const { total, by_source } = added;
+  const sources = ['quickread', 'harvest', 'survey', 'manual', 'unknown'] as const;
+  const additions = format === 'scout-activity-v1' && hasCounts(by_source, sources)
+    ? { format, added: { total, by_source } } as const
+    : format === 'scout-activity-v2' && hasCounts(by_source, [...sources, 'follow'])
+      ? { format, added: { total, by_source } } as const
+      : null;
+  if (!additions || Object.values(additions.added.by_source).reduce((sum, count) => sum + count, 0) !== total
     || !hasKeys(turned, ['total', 'no_match', 'touches_only']) || !isCount(turned.total)
     || !isCount(turned.no_match) || !isCount(turned.touches_only) || turned.no_match + turned.touches_only !== turned.total) {
     throw new Error('Invalid activity counts');
   }
-  if (!hasKeys(examples, ['added', 'turned_away']) || !isList(examples.added, Math.min(5, added.total))
-    || !examples.added.every((e): e is Record<string, unknown> => hasKeys(e, ['id', 'title', 'why']) && isLibraryId(e.id) && activityText(e.title, 300) && activityText(e.why, 200))
+  if (!hasKeys(examples, ['added', 'turned_away']) || !isList(examples.added, Math.min(5, total))
+    || !examples.added.every((e): e is ActivityExample & { id: string } =>
+      hasKeys(e, ['id', 'title', 'why']) && isLibraryId(e.id) && activityText(e.title, 300) && activityText(e.why, 200))
     || !uniqueField(examples.added, 'id') || !isList(examples.turned_away, Math.min(5, turned.total))
-    || !examples.turned_away.every(e => hasKeys(e, ['title', 'why']) && activityText(e.title, 300) && activityText(e.why, 200))) {
+    || !examples.turned_away.every((e): e is ActivityExample =>
+      hasKeys(e, ['title', 'why']) && activityText(e.title, 300) && activityText(e.why, 200))) {
     throw new Error('Invalid activity examples');
   }
   const day = at.slice(0, 10);
   const weekAgo = new Date(Date.parse(day) - 7 * 86400000);
-  if (!isList(suggested, 10) || !suggested.every(e => hasKeys(e, ['name', 'level', 'date'])
-    && activityText(e.name, 120) && (e.level === 'probably' || e.level === 'definitely')
-    && typeof e.date === 'string' && isStamp(e.date + 'T00:00:00Z')
-    && e.date <= day && Date.parse(e.date) >= weekAgo.getTime())
-    || !hasKeys(problems, ['failed_passes', 'waiting']) || !Object.values(problems).every(isCount)) {
+  if (!isList(suggested, 10) || !suggested.every((e): e is { name: string; level: 'probably' | 'definitely'; date: string } =>
+    hasKeys(e, ['name', 'level', 'date']) && activityText(e.name, 120) && (e.level === 'probably' || e.level === 'definitely')
+      && typeof e.date === 'string' && isStamp(e.date + 'T00:00:00Z') && e.date <= day && Date.parse(e.date) >= weekAgo.getTime())
+    || !hasCounts(problems, ['failed_passes', 'waiting'])) {
     throw new Error('Invalid activity suggestions or problems');
   }
-  if (v2) {
-    const person = (value: Record<string, unknown>) =>
+  const note = {
+    generated_at: at, window_days, turned_away: { total: turned.total, no_match: turned.no_match, touches_only: turned.touches_only },
+    examples: { added: examples.added, turned_away: examples.turned_away }, suggested, problems,
+  } as const;
+  if (additions.format === 'scout-activity-v2') {
+    const person = (value: Record<string, unknown>): value is Record<string, unknown> & ActivityPerson =>
       typeof value.key === 'string' && value.key.length <= 80 && /^[a-z0-9]+(?:-[a-z0-9]+){1,7}$/.test(value.key)
       && activityText(value.name, 120);
     if (!hasKeys(people, ['suggested', 'checks']) || !isList(people.suggested, 20) || !isList(people.checks, 20)
-      || !people.suggested.every((e): e is Record<string, unknown> => hasKeys(e, ['key', 'name', 'openalex', 'reason', 'papers']) && person(e)
+      || !people.suggested.every((e): e is ActivityPerson & { openalex: string; reason: string; papers: number } =>
+        hasKeys(e, ['key', 'name', 'openalex', 'reason', 'papers']) && person(e)
         && typeof e.openalex === 'string' && /^(?:A\d{4,15})?$/.test(e.openalex) && activityText(e.reason, 200, 0) && isCount(e.papers))
-      || !people.checks.every((e): e is Record<string, unknown> => hasKeys(e, ['key', 'name', 'why']) && person(e) && activityText(e.why, 200, 0))
+      || !people.checks.every((e): e is ActivityPerson & { why: string } =>
+        hasKeys(e, ['key', 'name', 'why']) && person(e) && activityText(e.why, 200, 0))
       || !uniqueField(people.suggested, 'key') || !uniqueField(people.checks, 'key')) {
       throw new Error('Invalid activity people');
     }
+    return { ...note, ...additions, people: { suggested: people.suggested, checks: people.checks } };
   }
-  return doc;
+  return { ...note, ...additions };
 }
 
 const tasteFormat = {

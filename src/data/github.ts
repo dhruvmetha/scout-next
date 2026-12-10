@@ -8,7 +8,7 @@ export type FileCache = Pick<NonNullable<Awaited<ReturnType<typeof captureLibrar
 export class GitHubReadError extends Error {
   constructor(
     readonly status: number,
-    readonly outcome: 'refused' | 'retry',
+    readonly outcome: 'refused' | 'retry' | 'invalid',
     message = `GitHub read failed (${String(status)})`,
   ) {
     super(message);
@@ -187,9 +187,10 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     const info = await readJson(response, Math.ceil(Math.min(cap, MiB) * 1.5) + 256 * 1024);
     if (!isRecord(info) || info.type !== 'file' || info.path !== path ||
       typeof info.sha !== 'string' || !shaPattern.test(info.sha) || typeof info.size !== 'number' ||
-      !Number.isSafeInteger(info.size) || info.size < 0 || info.size > cap) {
+      !Number.isSafeInteger(info.size) || info.size < 0) {
       throw new Error('Invalid GitHub Contents metadata');
     }
+    if (info.size > cap) throw new GitHubReadError(200, 'invalid', 'GitHub Contents metadata exceeds its size limit');
     const { sha, size } = info;
     const cached = cache ? await cache.getFile(path, { sha, size }).catch(() => null) : null;
     signal.throwIfAborted();
@@ -202,7 +203,7 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
       signal.throwIfAborted();
       if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
     }
-    const file = path.endsWith('.bin') || path === 'taste.json' || path.startsWith('media/')
+    const file = path.endsWith('.bin') || path === 'taste.json' || path === 'activity.json' || path.startsWith('media/')
       ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
     if (!cached && cache) void cache.putFile(path, sha, bytes).catch(() => undefined);
     return file;
