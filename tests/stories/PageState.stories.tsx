@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
+import { Button } from '../../src/ui/Button';
 import styles from '../../src/ui/Feedback.module.css';
 import { Split, Stack } from '../../src/ui/Layout';
-import { LoadingState } from '../../src/ui/PageState';
+import { EmptyState, ErrorState, LoadingState } from '../../src/ui/PageState';
 
 const label = 'Loading reading list';
 const regions = ['Reading list', 'Topics', 'Learning a stable grasp', 'End of list'];
@@ -24,7 +25,7 @@ function ReadingList({ loading }: { loading: boolean }) {
 }
 
 const meta = {
-  title: 'LoadingState',
+  title: 'PageState',
   component: ReadingList,
   args: { loading: true },
 } satisfies Meta<typeof ReadingList>;
@@ -41,6 +42,7 @@ function occupiedRegions(canvasElement: HTMLElement) {
 }
 
 export const Loading: Story = {
+  parameters: { __id: 'loadingstate--loading' },
   play: async ({ args, canvasElement, mount }) => {
     await mount(<ReadingList {...args} />);
     const canvas = within(canvasElement);
@@ -53,9 +55,13 @@ export const Loading: Story = {
   },
 };
 
-export const Loaded: Story = { args: { loading: false } };
+export const Loaded: Story = {
+  parameters: { __id: 'loadingstate--loaded' },
+  args: { loading: false },
+};
 
 export const ReducedMotion: Story = {
+  parameters: { __id: 'loadingstate--reduced-motion' },
   beforeEach: ({ canvasElement }) => () => { canvasElement.style.removeProperty('--duration-sheet'); },
   play: async ({ canvasElement }) => {
     const status = within(canvasElement).getByRole('status', { name: label });
@@ -69,5 +75,31 @@ export const ReducedMotion: Story = {
       ({ effect }) => Number(effect?.getComputedTiming().duration) > 0,
     );
     await expect(activePulse).toBe(false);
+  },
+};
+
+const emptyMessage = 'Your reading list is empty.';
+export const Empty: Story = {
+  parameters: { __id: 'emptystate--empty' },
+  render: () => <Stack gap="12"><EmptyState message={emptyMessage} /></Stack>,
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(emptyMessage)).toBeVisible();
+  },
+};
+
+const retry = fn();
+const errorMessage = 'Couldn’t load your reading list.';
+export const Retryable: Story = {
+  parameters: { __id: 'errorstate--retryable' },
+  render: () => (
+    <Stack gap="12">
+      <ErrorState message={errorMessage} action={<Button variant="secondary" onClick={retry}>Retry</Button>} />
+    </Stack>
+  ),
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('alert')).toHaveTextContent(errorMessage);
+    await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+    await expect(retry).toHaveBeenCalledTimes(1);
   },
 };

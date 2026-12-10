@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor, within } from 'storybook/test';
 import { PaperPost } from '../../src/ui/PaperPost';
-// Inline the fixture so headless WebKit can play it without a writable media cache.
-import clip from './fixtures/media/demo.mp4?inline';
+import clip from './fixtures/media/demo.webm';
 import thumbnail from './fixtures/media/figure-thumb.webp';
 import fullSize from './fixtures/media/figure.webp';
 import index from './fixtures/media/index.json';
@@ -168,8 +167,6 @@ export const VideoPlaying: Story = {
     const video = canvas.getByLabelText<HTMLVideoElement>('Video player');
     await expect(canvas.getAllByLabelText('Video player')).toHaveLength(1);
     await expect(video.autoplay).toBe(true);
-    // Storybook's synthetic click does not grant WebKit native autoplay activation.
-    await video.play();
     await waitFor(() => expect(video.currentTime).toBeGreaterThan(0));
     video.pause();
     video.currentTime = 0;

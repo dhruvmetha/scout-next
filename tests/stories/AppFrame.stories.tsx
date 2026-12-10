@@ -194,11 +194,13 @@ export const FineHover: Story = {
 
 export const Touch: Story = {
   globals: { viewport: { value: 'phone' } },
+  parameters: { touch: true },
   play: async () => {
     const target = screen.getByText('Ada Example');
     const opener = screen.getByRole('button', { name: 'Menu' });
     const preview = screen.getByText('Lists', { exact: true }).closest('aside');
     if (!preview) throw new Error('The drawer needs a touch preview');
+    await document.fonts.ready;
     const width = preview.getBoundingClientRect().width;
     touch(target, 'touchstart', 24, 0);
     touch(target, 'touchmove', 59, 200);
@@ -210,11 +212,15 @@ export const Touch: Story = {
     touch(target, 'touchmove', 48 + width / 3 + 2, 1000);
     touch(target, 'touchend', 48 + width / 3 + 2, 1200);
     const drawer = await screen.findByRole('dialog', { name: 'Menu' });
-    await waitFor(async () => { await expect(drawer.getBoundingClientRect().left).toBe(0); });
+    await waitFor(async () => {
+      await expect(preview).not.toHaveAttribute('data-swiping');
+      await expect(drawer.getBoundingClientRect().left).toBe(0);
+    });
     touch(drawer, 'touchstart', 140, 1600);
     touch(drawer, 'touchmove', 105, 1620);
     touch(drawer, 'touchend', 105, 1630);
     await waitFor(async () => { await expect(opener).toHaveFocus(); });
+    await waitFor(async () => { await expect(preview).not.toBeVisible(); });
   },
 };
 

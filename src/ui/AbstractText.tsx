@@ -59,6 +59,7 @@ export function AbstractText({ text }: { text: string }) {
           katex.render(formula, span, {
             displayMode: dollarBlock !== undefined || bracketBlock !== undefined,
             throwOnError: true,
+            errorColor: 'currentColor',
             trust: false,
             strict: 'ignore',
             maxExpand: 500,

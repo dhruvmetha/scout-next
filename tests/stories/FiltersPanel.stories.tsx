@@ -166,7 +166,7 @@ export const WideForm: Story = {
   play: async ({ args, canvasElement, userEvent }) => {
     const page = within(canvasElement.ownerDocument.body);
     const dialog = await page.findByRole('dialog', { name: 'Filters' });
-    const trigger = within(canvasElement).getByRole('button', { name: 'Filters' });
+    const trigger = within(canvasElement).getByRole('button', { name: /^Filters 2$/ });
     await expect(within(trigger).getByText('2')).toBeVisible();
     await waitFor(async () => {
       const panel = dialog.getBoundingClientRect();
@@ -183,6 +183,7 @@ export const WideForm: Story = {
     await expect(args.onDismiss).not.toHaveBeenCalled();
     await waitFor(async () => { await expect(page.queryByRole('dialog', { name: 'Filters' })).not.toBeInTheDocument(); });
     await expect(within(trigger).getByText('1')).toBeVisible();
+    await expect(trigger).toHaveAccessibleName('Filters 1');
     await userEvent.click(trigger);
     await page.findByRole('dialog', { name: 'Filters' });
   },
@@ -221,7 +222,7 @@ export const DismissedDraft: Story = {
     await expect(args.onDraftChange.mock.calls).toEqual([[{ interestIds: ['mapping'], venueIds: [], year: { mode: 'any' } }]]);
     await userEvent.keyboard('{Escape}');
     await expect(args.onDismiss).toHaveBeenCalledTimes(1);
-    const trigger = within(canvasElement).getByRole('button', { name: 'Filters' });
+    const trigger = within(canvasElement).getByRole('button', { name: /^Filters 2$/ });
     await waitFor(async () => { await expect(trigger).toHaveFocus(); });
     await userEvent.click(trigger);
     const restored = await within(canvasElement.ownerDocument.body).findByRole('checkbox', { name: 'Orbit Workshop 1' });

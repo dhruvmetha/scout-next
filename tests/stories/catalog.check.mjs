@@ -32,7 +32,9 @@ test('every public component and indexed story has screenshot coverage', () => {
     const source = readFileSync(path, 'utf8');
     const used = readFileSync(story, 'utf8');
     for (const [, name] of source.matchAll(/^export\s+function\s+([A-Z][\w$]*)/gm)) {
-      if (!new RegExp(`<${name}[\\s/>]`).test(used)) failures.push(`${story} never renders ${name}`);
+      // Storybook renders the meta component when no custom renderer is supplied.
+      const defaultRender = !/\brender\s*:/.test(used) && new RegExp(`\\bcomponent\\s*:\\s*${name}\\b`).test(used);
+      if (!defaultRender && !new RegExp(`<${name}[\\s/>]`).test(used)) failures.push(`${story} never renders ${name}`);
     }
   }
   for (const path of expected) {

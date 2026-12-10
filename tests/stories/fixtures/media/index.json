@@ -12,7 +12,7 @@
       },
       "video": {
         "kind": "file",
-        "src": "https://example.invalid/demo.mp4",
+        "src": "https://example.invalid/demo.webm",
         "poster": "thumbs/poster.webp",
         "page": "https://example.invalid/sample-pipeline"
       }

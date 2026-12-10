@@ -79,8 +79,7 @@ export function FiltersPanel({
       title="Filters"
       fullHeight
       trigger={
-        <Button variant="secondary" aria-label="Filters"
-          aria-description={appliedCount > 0 ? `${String(appliedCount)} applied` : undefined}>
+        <Button variant="secondary">
           Filters
           {appliedCount > 0 && <span className={styles.badge}>{appliedCount}</span>}
         </Button>

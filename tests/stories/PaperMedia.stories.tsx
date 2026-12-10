@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, spyOn, waitFor, within } from 'storybook/test';
 import { PaperMedia } from '../../src/ui/PaperMedia';
-import clip from './fixtures/media/demo.mp4';
+import clip from './fixtures/media/demo.webm';
 import fullSize from './fixtures/media/figure.webp';
 import thumbnail from './fixtures/media/figure-thumb.webp';
 import index from './fixtures/media/index.json';
