@@ -54,6 +54,7 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
 
   return async (input, init) => {
     const request = new Request(input, init);
+    request.signal.throwIfAborted();
     const url = new URL(request.url);
     const [, repo, route = ''] = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(url.pathname) ?? [];
     const missing = () => Response.json({ message: 'Not Found' }, { status: 404 });
@@ -103,6 +104,7 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
     }
 
     const body: unknown = await request.json().catch(() => null);
+    request.signal.throwIfAborted();
     if (!isRecord(body)) return invalid('Expected a JSON object');
     const postBlob = request.method === 'POST' && route === '/git/blobs';
     if (postBlob || (request.method === 'PUT' && path)) {
@@ -116,6 +118,7 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
         return invalid('Invalid base64 blob');
       }
       const sha = await blob(bytes);
+      request.signal.throwIfAborted();
       if (postBlob) return Response.json({ sha }, { status: 201 });
       const paths = trees.get(tip.tree.sha);
       if (!path || body.branch !== 'main' || typeof body.message !== 'string' || !paths ||

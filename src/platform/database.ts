@@ -2,6 +2,7 @@ import { storageName } from './identity';
 import { readStorage, removeStorage, writeStorage } from './storage';
 
 const stores = {
+  scout_fixture_git: ['history'],
   scholar_library_cache: ['entries'],
   scholar_library_cache_fence: ['fence'],
   scholar_media_cache: ['entries'],

@@ -135,6 +135,24 @@ test('remerges at a new head after a 409 ref conflict', async () => {
   expect((await reader.readAt(await reader.head(), index))?.text).toBe('index+theirs+mine');
 });
 
+test('validates a create-only write again at the retry parent', async () => {
+  const { git, reader, advance } = history();
+  const { operation } = edit();
+  const path = 'annotations/_vault.json';
+  let competing: string | undefined;
+  await expect(writePinned({
+    ...operation, createOnly: { path, content: 'candidate' },
+    async validateCreate(read) {
+      if ((await read(index))?.text !== 'index') throw new Error('Index changed');
+    },
+  }, async (url, init) => {
+    if (init?.method === 'PATCH') competing = await advance({ [index]: 'incompatible index' });
+    return git(url, init);
+  })).rejects.toThrow('Index changed');
+  expect(await reader.head()).toBe(competing);
+  expect(await reader.readAt(await reader.head(), path)).toBeNull();
+});
+
 test.each([422, 403])('does not retry a refused ref update (%s)', async (status) => {
   const { git, reader } = history();
   const { operation } = edit();

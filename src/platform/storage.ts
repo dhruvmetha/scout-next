@@ -168,7 +168,7 @@ export function watchStorage(area: Area, name: string, onChange: () => void): ()
   return () => { window.removeEventListener('storage', listener); };
 }
 
-export function withStorageLock<T>(name: string, options: LockOptions, work: LockGrantedCallback<T>): Promise<T> {
+export function withStorageLock<T>(name: string, options: LockOptions, work: LockGrantedCallback<T>): Promise<Awaited<T>> {
   return navigator.locks.request(storageName(name), options, work);
 }
 

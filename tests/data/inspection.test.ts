@@ -4,6 +4,7 @@ import { loadCatalog } from '../../src/data/catalog';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { gitBlobSha } from '../../src/data/git-blob';
 import { openFixtureLibrary, openInspection } from '../../src/data/library';
+import { openReaderVault } from '../../src/data/reader-vault';
 import { lockStorage, signOutStorage } from '../../src/platform/database';
 
 vi.mock('../../src/platform/database', async (load) => ({
@@ -108,6 +109,7 @@ it.each([
   ['read another branch', `${base}/git/ref/heads/other`, 'GET'],
   ['read mutable Contents', `${base}/contents/papers_database.csv?ref=main`, 'GET'],
   ['read a disguised path', `${base}/contents/annotations/%2e%2e/papers_database.csv?ref=${head}`, 'GET'],
+  ['read an unclassified blob directly', blob, 'GET'],
 ])('denies a direct command to %s before sending', async (_action, url, method) => {
   profile();
   const send = recorder();
@@ -155,12 +157,48 @@ it('invalidates a queued fixture retry when inspection opens', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+it('passes a caller abort through the fixture session without ending the library', async () => {
+  const caller = new AbortController();
+  const received = Promise.withResolvers<AbortSignal | null | undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const session = openFixtureLibrary(async (_url, init) => {
+    received.resolve(init?.signal);
+    await release.promise;
+    init?.signal?.throwIfAborted();
+    return new Response(null);
+  });
+  const result = session.request(fixtureBase + '/git/refs/heads/main', { method: 'PATCH', signal: caller.signal });
+  const rejected = expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  const signal = await received.promise;
+  caller.abort();
+  release.resolve(undefined);
+  await rejected;
+  expect(signal?.aborted).toBe(true);
+  expect(session.signal.aborted).toBe(false);
+});
+
 it('blocks polling a pending fixture request on inspection reconnect', async () => {
   profile();
   const send = recorder();
   const session = openInspection(token, storageName, send);
   const reconnect = () => invoke(session, `${base}/contents/requests/${job}.status.json?ref=${head}`, 'GET');
   await expect(reconnect()).rejects.toThrow('Inspection request denied');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('denies annotation reads for startup, Paper open, retry and reconnect', async () => {
+  profile();
+  const send = recorder();
+  const session = openInspection(token, storageName, send);
+  expect(() => { Reflect.apply(openReaderVault, undefined, [session]); }).toThrow('Notes require a fixture session');
+  const commit = await session.head();
+  send.mockClear();
+  for (const file of ['_vault.json', 'invented-paper.json', 'invented-paper.json']) {
+    await expect(session.readAt(commit, `annotations/${file}`)).rejects.toThrow('Inspection request denied');
+  }
+  const reconnected = openInspection(token, storageName, send);
+  await expect(invoke(reconnected, `${base}/contents/annotations/_index.json?ref=${commit}`, 'GET'))
+    .rejects.toThrow('Inspection request denied');
   expect(send).not.toHaveBeenCalled();
 });
 

@@ -1,7 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import seed from '../../public/fixtures/library.json';
 import { loadCatalog } from '../../src/data/catalog';
 import { fixtureGit } from '../../src/data/fixture-git';
+import * as fixtureStore from '../../src/data/fixture-git-store';
 import * as workerFiles from '../../src/data/formats/worker-files';
 import { githubReader } from '../../src/data/github';
 import { openFixtureLibrary } from '../../src/data/library';
@@ -21,6 +22,19 @@ const files = {
   ...seed,
   [statePath]: seed[statePath] + 'garden-signals,,true,Starting set|Field notes|Old name|Field notes,,,,,,,,reason,true\n',
 };
+
+beforeEach(() => {
+  vi.spyOn(fixtureStore, 'persistentFixtureGit').mockImplementation((loadSeed, signal) => {
+    let loaded: Promise<ReturnType<typeof fixtureGit>> | undefined;
+    return async (url, init) => {
+      loaded ??= loadSeed(init?.signal ?? signal).then(files => {
+        expect(files).toEqual(seed);
+        return fixtureGit(seed);
+      });
+      return (await loaded)(url, init);
+    };
+  });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

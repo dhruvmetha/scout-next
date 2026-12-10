@@ -128,7 +128,8 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
   const refUrl = `${base}/git/ref/heads/${branch}`;
 
   async function request(url: string, init?: RequestInit) {
-    signal.throwIfAborted();
+    const requestSignal = init?.signal ? AbortSignal.any([signal, init.signal]) : signal;
+    requestSignal.throwIfAborted();
     if (typeof url !== 'string') throw new Error('Inspection request denied');
     const route = url.startsWith(`${base}/`) ? url.slice(base.length) : '';
     const media = repo === mediaRepository && route.startsWith('/contents/') && isMediaAssetPath(route.slice(10));
@@ -145,8 +146,8 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
         headers: { Authorization: `Bearer ${token}`, Accept: raw ? rawMedia : jsonMedia },
       };
     }
-    const response = await send(url, { ...init, signal });
-    signal.throwIfAborted();
+    const response = await send(url, { ...init, signal: requestSignal });
+    requestSignal.throwIfAborted();
     if (response.redirected || (response.url && response.url !== url)) throw new Error('Unexpected GitHub response');
     return response;
   }

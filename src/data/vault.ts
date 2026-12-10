@@ -26,7 +26,7 @@ function decodeBase64(value: unknown) {
   return bytes;
 }
 
-function isTimestamp(value: unknown): boolean {
+function isTimestamp(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
@@ -65,18 +65,26 @@ export async function createVault(passphrase: string) {
   };
 }
 
-export async function unlockVault(metadata: unknown, passphrase: string): Promise<CryptoKey> {
+export function readVaultMetadata(metadata: unknown) {
   if (!isRecord(metadata) || metadata.v !== 1 || metadata.kdf !== KDF || !isTimestamp(metadata.updated)) {
     throw new Error('Invalid vault metadata');
   }
-  const { iter } = metadata;
-  const salt = decodeBase64(metadata.salt);
-  if (typeof iter !== 'number' || !Number.isSafeInteger(iter) || iter <= 0 || salt?.length !== 16) {
+  const { iter, salt } = metadata;
+  const saltBytes = decodeBase64(salt);
+  if (typeof iter !== 'number' || !Number.isSafeInteger(iter) || iter <= 0 || typeof salt !== 'string' || saltBytes?.length !== 16) {
     throw new Error('Invalid vault metadata');
   }
-  const check = validateEnvelope(metadata.check);
-  const key = await deriveKey(passphrase, salt, iter);
+  return { metadata: { ...metadata, iter, salt, updated: metadata.updated }, saltBytes, check: validateEnvelope(metadata.check) };
+}
+
+export async function checkVaultKey(key: CryptoKey, { check }: ReturnType<typeof readVaultMetadata>) {
   if (await decrypt(key, check) !== CHECK) throw new Error('Invalid vault check');
+}
+
+export async function unlockVault(metadata: unknown, passphrase: string): Promise<CryptoKey> {
+  const meta = readVaultMetadata(metadata);
+  const key = await deriveKey(passphrase, meta.saltBytes, meta.metadata.iter);
+  await checkVaultKey(key, meta);
   return key;
 }
 

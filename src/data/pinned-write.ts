@@ -20,6 +20,7 @@ export type PinnedOperation<Baseline, Local> = {
   confirms(read: PinnedRead, files: readonly FileChange[]): Promise<boolean>;
 } | {
   readonly createOnly: Create;
+  validateCreate?(read: PinnedRead): Promise<void>;
 });
 
 function sha(value: unknown) {
@@ -87,8 +88,9 @@ export async function writePinned<Baseline, Local>(
     const files = 'createOnly' in operation
       ? [operation.createOnly]
       : await operation.merge(pinned, operation.baseline, operation.local);
-    if ('createOnly' in operation && await matchesCreate(reader, head, operation.createOnly)) {
-      return acknowledge(files);
+    if ('createOnly' in operation) {
+      if (await matchesCreate(reader, head, operation.createOnly)) return acknowledge(files);
+      await operation.validateCreate?.(pinned);
     }
 
     const { tree: baseTree } = await commitAt(head);

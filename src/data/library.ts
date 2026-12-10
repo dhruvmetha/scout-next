@@ -1,8 +1,7 @@
 import { lockStorage, signOutStorage } from '../platform/database';
 import { isPreview } from '../platform/identity';
-import { fixtureGit } from './fixture-git';
+import { persistentFixtureGit } from './fixture-git-store';
 import { GitHubReadError, githubReader, type GitHubRequest } from './github';
-import { isRecord } from './json';
 import { flushNotes, type NotesVault } from './notes-sync';
 
 const repository = 'dhruvmetha/scholar-dashboard-data';
@@ -50,13 +49,27 @@ export function openFixtureLibrary(transport?: GitHubRequest) {
   const location = globalThis.location;
   const fixtureOrigin = typeof location !== 'undefined' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
     ? location.origin : undefined;
-  let seed: Promise<GitHubRequest> | undefined;
+  async function fetchSeed(requestSignal: AbortSignal) {
+    const response = await fetch(`${import.meta.env.BASE_URL}fixtures/library.json`, {
+      signal: requestSignal, ...(fixtureOrigin && { credentials: 'omit', redirect: 'error' }),
+    });
+    if (!response.ok) throw new Error('Could not load the fixture library');
+    return response;
+  }
+  let seedResponse: Promise<Response> | undefined;
+  const local = persistentFixtureGit(async requestSignal => {
+    const response = seedResponse ?? fetchSeed(requestSignal);
+    seedResponse = undefined;
+    const files: unknown = await (await response).json();
+    return files;
+  }, signal);
+  let relay: Promise<GitHubRequest | undefined> | undefined;
   const send: GitHubRequest = transport ?? (async (url, init) => {
-    seed ??= fetch(`${import.meta.env.BASE_URL}fixtures/library.json`, {
-      signal, ...(fixtureOrigin && { credentials: 'omit', redirect: 'error' }),
-    }).then(async response => {
-      if (!response.ok) throw new Error('Could not load the fixture library');
-      if (fixtureOrigin && response.headers.get('x-scout-fixture-git') === '1') {
+    if (!fixtureOrigin) return local(url, init);
+    const requestSignal = init?.signal ?? signal;
+    relay ??= (seedResponse = fetchSeed(requestSignal)).then(response => {
+      if (response.headers.get('x-scout-fixture-git') === '1') {
+        seedResponse = undefined;
         const repo = '/repos/' + fixtureTarget.repo;
         return async (url: string, init?: RequestInit) => {
           const requested = new URL(url);
@@ -73,18 +86,13 @@ export function openFixtureLibrary(transport?: GitHubRequest) {
           return new Response(reply.body, { status: reply.status, headers: reply.headers });
         };
       }
-      const files: unknown = await response.json();
-      const entries = isRecord(files) ? Object.entries(files) : null;
-      if (!entries?.every((entry): entry is [string, string] => typeof entry[1] === 'string')) {
-        throw new Error('Invalid fixture library');
-      }
-      return fixtureGit(Object.fromEntries(entries));
-    }).catch((error: unknown) => {
-      seed = undefined;
-      throw error;
+      return undefined;
+    }, () => {
+      relay = undefined;
+      return undefined;
     });
-    const request = await seed;
-    signal.throwIfAborted();
+    const request = await relay ?? local;
+    requestSignal.throwIfAborted();
     return request(url, init);
   });
   return {
@@ -107,7 +115,11 @@ export function openInspection(
   if (!credential) throw new Error('An inspection token is required');
 
   const { controller, handle, run } = openSession(key);
-  const reader = githubReader((url, init) => run(() => send(url, init)), repository, branch, handle.signal, credential);
+  const contents = `https://api.github.com/repos/${repository}/contents/`;
+  const reader = githubReader((url, init) => run(() => {
+    if (url.startsWith(contents + 'annotations/')) throw new Error('Inspection request denied');
+    return send(url, init);
+  }), repository, branch, handle.signal, credential);
   let candidate = token !== undefined;
   let verifiedHead: string | undefined;
 
@@ -117,9 +129,14 @@ export function openInspection(
     throw error;
   }
 
-  return {
-    ...reader,
+  const session: Inspection & { request: GitHubRequest } = {
     ...handle,
+    request: async (url: string, init?: RequestInit) => {
+      if (typeof url === 'string' && url.startsWith(`https://api.github.com/repos/${repository}/git/blobs/`)) {
+        throw new Error('Inspection request denied');
+      }
+      return reader.request(url, init);
+    },
     async head() {
       const head = await reader.head().catch(refuse);
       handle.signal.throwIfAborted();
@@ -137,4 +154,5 @@ export function openInspection(
       return file;
     },
   };
+  return session;
 }
