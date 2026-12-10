@@ -114,7 +114,7 @@ function isSimilar(value: unknown): value is Similar {
     && optional(value.at, isString) && optional(value.attempts, isFiniteNumber);
 }
 
-function hasHand(annotation: Annotation): boolean {
+export function hasHand(annotation: Annotation): boolean {
   return Boolean(annotation.hand?.strokes.length);
 }
 

@@ -25,7 +25,7 @@ const fingerprint = matches(/^[0-9a-z]{1,7}$/);
 const epoch = matches(/^\d{1,16}$/);
 const feedOrder = oneOf('best', 'latest', 'new');
 const textScale = oneOf('1', '1.1', '1.2', '1.35', '1.5');
-const highlightColors = ['orange', 'green', 'blue', 'red', 'purple'];
+export const highlightColors = ['orange', 'green', 'blue', 'red', 'purple'] as const;
 const penColor = oneOf('black', 'ink', 'red', 'blue');
 const panelTab = oneOf('chat', 'notes');
 const fraction = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)
