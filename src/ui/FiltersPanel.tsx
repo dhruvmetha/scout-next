@@ -5,7 +5,8 @@ import { Sheet } from './Sheet';
 import { TextField } from './TextField';
 import styles from './FiltersPanel.module.css';
 
-type Choice = { id: string; label: string; count: number; checked: boolean };
+type Choice = { id: string; label: string; checked: boolean };
+type CountedChoice = Choice & { count: number };
 type FilterYear = { mode: 'any' } | { mode: 'since'; since: number } | { mode: 'range'; from: number; to: number };
 const showChoices = [['all', 'All'], ['unread', 'Unread'], ['read', 'Read']] as const;
 type FilterShow = (typeof showChoices)[number][0];
@@ -20,8 +21,9 @@ export type FiltersDraft = {
 
 type FiltersPanelProps = {
   open: boolean;
-  interests: readonly (Choice & { group: 'Core' | 'Related' })[];
-  venues: readonly Choice[];
+  appliedCount?: number;
+  interests: readonly (CountedChoice & { group: 'Core' | 'Related' })[];
+  venues: readonly CountedChoice[];
   years: readonly number[];
   sinceYears: readonly number[];
   year: FilterYear;
@@ -36,7 +38,7 @@ type FiltersPanelProps = {
 };
 
 export function FiltersPanel({
-  open, interests, venues, years, sinceYears, year, show, lists, matchingCount,
+  open, appliedCount = 0, interests, venues, years, sinceYears, year, show, lists, matchingCount,
   onOpen, onDraftChange, onClear, onApply, onDismiss,
 }: FiltersPanelProps) {
   const showName = useId();
@@ -54,24 +56,35 @@ export function FiltersPanel({
     ...(lists && { listIds: lists.filter(({ checked }) => checked).map(({ id }) => id) }),
   };
 
-  function renderChoices(choices: readonly Choice[], field: 'interestIds' | 'venueIds' | 'listIds') {
+  function renderChoices(choices: readonly (Choice | CountedChoice)[], field: 'interestIds' | 'venueIds' | 'listIds') {
     const selected = draft[field] ?? [];
-    return choices.map(({ id, label, count, checked }) => (
-      <label key={id} className={styles.choice} data-zero={count === 0}>
-        <input type="checkbox" checked={checked} onChange={(event) => {
-          const ids = event.currentTarget.checked ? [...selected, id] : selected.filter((value) => value !== id);
-          onDraftChange({ ...draft, [field]: ids });
-        }} />
-        <span>{label}</span>
-        <span className={styles.count}>{count}</span>
-      </label>
-    ));
+    return choices.map((choice) => {
+      const { id, label, checked } = choice;
+      const count = 'count' in choice ? choice.count : undefined;
+      return (
+        <label key={id} className={styles.choice} data-zero={count === 0}>
+          <input type="checkbox" checked={checked} onChange={(event) => {
+            const ids = event.currentTarget.checked ? [...selected, id] : selected.filter((value) => value !== id);
+            onDraftChange({ ...draft, [field]: ids });
+          }} />
+          <span>{label}</span>
+          {count !== undefined && <span className={styles.count}>{count}</span>}
+        </label>
+      );
+    });
   }
 
   return (
     <Sheet
       title="Filters"
-      trigger={<Button variant="secondary">Filters</Button>}
+      fullHeight
+      trigger={
+        <Button variant="secondary" aria-label="Filters"
+          aria-description={appliedCount > 0 ? `${String(appliedCount)} applied` : undefined}>
+          Filters
+          {appliedCount > 0 && <span className={styles.badge}>{appliedCount}</span>}
+        </Button>
+      }
       open={open}
       onOpenChange={(next) => {
         if (next) {

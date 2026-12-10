@@ -1,34 +1,7 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { build } from 'vite';
 import scan from '../../docs/formats/classic-scan.json' with { type: 'json' };
-
-const schemas = {
-  scholar_library_cache: ['entries'],
-  scholar_library_cache_fence: ['fence'],
-  scholar_kept: ['fails', 'meta', 'pdfs'],
-  scholar_notes: ['files', 'keys'],
-  scholar_chats: ['catalogs', 'chats', 'history', 'images', 'meta', 'outbox', 'runtime', 'turns'],
-  scholar_pdfs: ['files'],
-  scholar_upload_state: ['files'],
-  scholar_mycopy: ['prefs', 'receipts'],
-} as const;
-
-const indexes = [
-  { name: 'byChat', keyPath: 'chatKey', unique: false, multiEntry: false },
-  { name: 'byPending', keyPath: 'pendingKey', unique: false, multiEntry: false },
-];
-
-// WebKit needs a persistent profile to store IndexedDB Blobs.
-const test = base.extend({
-  context: async ({ playwright, browserName, baseURL }, use) => {
-    const context = await playwright[browserName].launchPersistentContext('', { ...(baseURL && { baseURL }) });
-    try {
-      await use(context);
-    } finally {
-      await context.close();
-    }
-  },
-});
+import { chatPath, indexes, schemas, seedProfile, test, upload } from './store-fixtures';
 
 const assets = new Map<string, string>();
 test.beforeAll(async () => {
@@ -65,87 +38,10 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
-async function seedProfile(page: Page, prefix: string, label: string, legacyChats = false) {
-  await page.evaluate(async ({ schemas, indexes, prefix, label, legacyChats }) => {
-    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    const updated = '2001-02-03T00:00:00Z';
-    const env = { v: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'AAAAAAAAAAAAAAAAAAAAAA==', updated };
-    const dirty = { env, sha: null, base: null, dirty: true, extra: label };
-    const vaultId = '0123456789abcdef'.repeat(2);
-    const chatPath = `annotations/chats/${vaultId}/example-paper/`;
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const checkpoint = {
-      v: 1, kind: 'chat-runtime', target: 'synthetic/papers@main', vaultId, paper: 'example-paper',
-      chatId: 'chat', tip: null, fingerprint: 'a'.repeat(64), row: { id: 'chat', checkpoint: label },
-    };
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(checkpoint)));
-    const runtime = { ...env, iv: btoa(String.fromCharCode(...iv)), ct: btoa(String.fromCharCode(...new Uint8Array(ct))) };
-    const fixtures: Record<string, [string, string, unknown][]> = {
-      scholar_library_cache: [
-        ['entries', 'key', { key }],
-        ['entries', 'file:papers_state.csv', { format: 'git-blob/aes-256-gcm/v1', target: 'synthetic/papers@main',
-          branch: 'main', path: 'papers_state.csv', sha: '1'.repeat(40), size: label.length, iv, ct }],
-      ],
-      scholar_library_cache_fence: [['fence', 'generation', 4]],
-      scholar_kept: [['pdfs', 'example-paper', new Blob([label], { type: 'application/pdf' })]],
-      scholar_notes: [['keys', 'k', { key, salt: 'AAAAAAAAAAAAAAAAAAAAAA==' }], ['files', 'example-paper.json', dirty]],
-      scholar_chats: [
-        ['chats', 'example-paper', { paper: 'example-paper', id: 'legacy-chat', shown: [] }],
-        ['history', 'example-paper.legacy-chat', { paper: 'example-paper', id: 'legacy-chat', shown: [] }],
-        ['runtime', chatPath + 'chat/empty', runtime],
-        ['turns', chatPath + 'turns/one.json', {
-          env, dirty: true, path: chatPath + 'turns/one.json', chatKey: chatPath + 'chat', pendingKey: chatPath,
-        }],
-        ['outbox', chatPath, { revision: 1, notBefore: 981158406000, extra: label }],
-      ],
-      scholar_pdfs: [['files', 'up-0123456789ab', new Blob([label], { type: 'application/pdf' })]],
-      scholar_upload_state: [['files', 'upload-state-up-0123456789ab.json', dirty]],
-      scholar_mycopy: [
-        ['prefs', 'synthetic/papers@main', { plain: true, annotated: true, notesDone: true, folderDone: false, later: false }],
-        ['receipts', 'synthetic/papers@main:example-paper:plain', {
-          id: 'example-paper', kind: 'plain', filename: label + '.pdf', sourceHash: 'a'.repeat(64),
-          outputHash: 'b'.repeat(64), revision: '', generation: 0,
-        }],
-      ],
-    };
-    for (const [name, stores] of Object.entries(schemas)) {
-      // Seed production chats at v1 to exercise the real upgrade with both legacy rows present.
-      const legacy = legacyChats && name === 'scholar_chats';
-      const version = name === 'scholar_chats' && !legacy ? 2 : 1;
-      const seeded = fixtures[name]?.filter(([store]) => !legacy || store === 'chats' || store === 'history') ?? [];
-      await new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open(prefix + name, version);
-        open.onupgradeneeded = () => {
-          for (const store of legacy ? ['chats', 'history'] : stores) {
-            const created = open.result.createObjectStore(store);
-            if (store === 'turns') for (const index of indexes) created.createIndex(index.name, index.keyPath);
-          }
-        };
-        open.onerror = () => { reject(open.error ?? new Error(name)); };
-        open.onsuccess = () => {
-          const db = open.result;
-          const transaction = db.transaction(Array.from(db.objectStoreNames), 'readwrite');
-          transaction.oncomplete = () => { db.close(); resolve(); };
-          transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error(name)); };
-          for (const [store, id, value] of seeded) transaction.objectStore(store).put(value, id);
-        };
-      });
-    }
-    localStorage.setItem(prefix + 'gh_pat', label);
-    localStorage.setItem(prefix + 'claude_api_key', label);
-    localStorage.setItem(prefix + 'claude_bridge_local_token', label);
-    localStorage.setItem(prefix + 'scholar_requests_v1', '{"v":1,"items":[]}');
-    localStorage.setItem(prefix + 'scholar_reader_dark', prefix ? 'true' : 'false');
-    localStorage.setItem(prefix + 'scholar_library_cache_erasure', '0123456789abcdef');
-    localStorage.setItem(prefix + 'scholar_unpushed_v1', '{"savedAt":"2001-02-03T00:00:00Z"}');
-    sessionStorage.setItem(prefix + 'scholar_upload_pending_v1', '{"target":"synthetic/papers@main","id":"up-0123456789ab"}');
-  }, { schemas, indexes, prefix, label, legacyChats });
-}
-
 test('opens r49 schemas and updates seeded records in place', async ({ page }) => {
   expect(Object.keys(schemas).sort()).toEqual(Object.keys(scan.indexedDB).sort());
   await page.goto('/store-fixture/production/tests/browser/');
-  await seedProfile(page, '', 'classic fixture', true);
+  await seedProfile(page, '', 'classic fixture', { legacyChats: true });
 
   for (const identity of ['preview', 'production']) {
     await page.goto(`/store-fixture/${identity}/tests/browser/`);
@@ -184,8 +80,8 @@ test('opens r49 schemas and updates seeded records in place', async ({ page }) =
     }, Object.keys(schemas).filter((name): name is keyof typeof schemas => Object.hasOwn(schemas, name)));
     const prefix = identity === 'preview' ? 'sx-preview-' : '';
     expect(seen.opened).toEqual(Object.keys(schemas).map((name) => prefix + name));
-    expect(seen.actual).toEqual(Object.entries(schemas).map(([name, stores]) => ({
-      name, version: name === 'scholar_chats' ? 2 : 1,
+    expect(seen.actual).toEqual(Object.entries(schemas).map(([name, { stores, version }]) => ({
+      name, version,
       stores: stores.map((store) => ({
         name: store, keyPath: null, autoIncrement: false, indexes: store === 'turns' ? indexes : [],
       })),
@@ -199,7 +95,7 @@ test('opens r49 schemas and updates seeded records in place', async ({ page }) =
 
   for (const [identity, label] of [['production', 'classic fixture'], ['preview', 'preview fixture']] as const) {
     await page.goto(`/store-fixture/${identity}/tests/browser/`);
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async ({ chatPath, upload }) => {
       const { openDatabase, databaseTransaction } = await import('../../src/platform/database');
       const { readStorage, withStorageLock } = await import('../../src/platform/storage');
       const opened: string[] = [];
@@ -213,8 +109,7 @@ test('opens r49 schemas and updates seeded records in place', async ({ page }) =
           db.close();
         }
       }
-      const chatPath = 'annotations/chats/0123456789abcdef0123456789abcdef/example-paper/';
-      const pdf = await read('scholar_pdfs', 'files', 'up-0123456789ab');
+      const pdf = await read('scholar_pdfs', 'files', upload);
       const remembered = await read('scholar_notes', 'keys', 'k');
       const bytes = await read('scholar_library_cache', 'entries', 'file:papers_state.csv');
       const chats = await openDatabase('scholar_chats');
@@ -253,14 +148,14 @@ test('opens r49 schemas and updates seeded records in place', async ({ page }) =
         nativeBytes: !!bytes && typeof bytes === 'object' && 'iv' in bytes && bytes.iv instanceof Uint8Array
           && 'ct' in bytes && bytes.ct instanceof ArrayBuffer,
         note: await read('scholar_notes', 'files', 'example-paper.json'),
-        upload: await read('scholar_upload_state', 'files', 'upload-state-up-0123456789ab.json'),
+        upload: await read('scholar_upload_state', 'files', 'upload-state-' + upload + '.json'),
         outbox: await read('scholar_chats', 'outbox', chatPath),
         receipt: await read('scholar_mycopy', 'receipts', 'synthetic/papers@main:example-paper:plain'),
       };
-    });
+    }, { chatPath, upload });
     expect(result).toMatchObject({
       dark: identity === 'preview' ? 'true' : 'false',
-      journal: { id: 'up-0123456789ab' },
+      journal: { id: upload },
       pdf: ['application/pdf', label], missing: true, nonExtractable: true, nativeBytes: true,
       note: { dirty: true, extra: label }, upload: { dirty: true, extra: label },
       checkpoint: { row: { checkpoint: label } },

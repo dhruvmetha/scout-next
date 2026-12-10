@@ -9,11 +9,12 @@ type SheetProps = {
   trigger: ReactElement;
   title: string;
   open: boolean;
+  fullHeight?: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 };
 
-export function Sheet({ trigger, title, open, onOpenChange, children }: SheetProps) {
+export function Sheet({ trigger, title, open, fullHeight, onOpenChange, children }: SheetProps) {
   const { container, attach } = useOverlayPortal();
   const wide = useTwoPane();
   const titleId = useId();
@@ -41,7 +42,7 @@ export function Sheet({ trigger, title, open, onOpenChange, children }: SheetPro
       {container && (
         <Dialog.Portal container={container}>
           <Dialog.Overlay className={styles.scrim} />
-          <Dialog.Content className={styles.sheet} aria-describedby={undefined}>
+          <Dialog.Content className={styles.sheet} data-full-height={fullHeight} aria-describedby={undefined}>
             <Dialog.Title className={styles.title}>{title}</Dialog.Title>
             {children}
           </Dialog.Content>

@@ -93,3 +93,18 @@ test('Token-only CSS and its component pass', async () => {
   expect(await cssMessages('Good.module.css')).toEqual([]);
   expect(await jsMessages('ui/Good.tsx')).toEqual([]);
 });
+
+test('AbstractText can import KaTeX and its stylesheet', async () => {
+  const [result] = await eslint.lintFiles('src/ui/AbstractText.tsx');
+  expect(result?.messages).toEqual([]);
+});
+
+test('Another UI component cannot import KaTeX or its stylesheet', async () => {
+  const [result] = await eslint.lintText(
+    "void import('katex');\nvoid import('katex/dist/katex.min.css');",
+    { filePath: 'src/ui/PaperSection.tsx' },
+  );
+  expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual([
+    'boundaries/dependencies', 'boundaries/dependencies',
+  ]);
+});

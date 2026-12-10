@@ -3,6 +3,16 @@ import { isRecord } from './json';
 
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
 
+export class GitHubReadError extends Error {
+  constructor(
+    readonly status: number,
+    readonly outcome: 'refused' | 'retry',
+    message = `GitHub read failed (${String(status)})`,
+  ) {
+    super(message);
+  }
+}
+
 export const mediaRepository = 'dhruvmetha/scholar-dashboard-media';
 export function isMediaAssetPath(value: unknown): value is string {
   return typeof value === 'string' && /^thumbs\/[0-9a-f]{64}\.webp$/.test(value);
@@ -22,6 +32,8 @@ const contentsRoute = /^\/contents\/([^?]+)\?ref=[0-9a-f]{40}$/;
 const jsonMedia = 'application/vnd.github+json';
 const rawMedia = 'application/vnd.github.raw+json';
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const limitMessage = /rate limit|abuse|too many requests|try again later/i;
+const refusalMessage = /resource not accessible by|must have (?:admin|push|write|maintain|triage|read|pull)[\w ]* (?:access|rights|permission)|write access to (?:the |this )?repository not granted|permission to \S+ denied|protected by organization saml enforcement|enabled oauth app access restrictions|forbids access via a fine-grained personal access token|repository access blocked|repository has been disabled|account (?:is|has been|was) suspended/i;
 
 function fileCap(path: string): number | undefined {
   if (path.includes('..')) return;
@@ -37,16 +49,15 @@ function fileCap(path: string): number | undefined {
 }
 
 async function readBytes(response: Response, cap: number, signal: AbortSignal) {
-  if (response.status !== 200) {
-    await response.body?.cancel();
-    throw new Error(`GitHub read failed (${String(response.status)})`);
-  }
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Missing GitHub response body');
 
   const chunks: Uint8Array[] = [];
   let size = 0;
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener('abort', cancel, { once: true });
   try {
+    signal.throwIfAborted();
     for (;;) {
       const { done, value } = await reader.read();
       signal.throwIfAborted();
@@ -56,9 +67,10 @@ async function readBytes(response: Response, cap: number, signal: AbortSignal) {
       chunks.push(value);
     }
   } catch (error) {
-    void reader.cancel().catch(() => undefined);
+    cancel();
     throw error;
   } finally {
+    signal.removeEventListener('abort', cancel);
     reader.releaseLock();
   }
   const bytes = new Uint8Array(size);
@@ -68,6 +80,26 @@ async function readBytes(response: Response, cap: number, signal: AbortSignal) {
     offset += chunk.byteLength;
   }
   return bytes;
+}
+
+async function readResponse(response: Response, cap: number, signal: AbortSignal) {
+  const { status, headers } = response;
+  if (status === 200) return readBytes(response, cap, signal);
+  let refused = status === 401 || status === 404;
+  if (status === 403 && !headers.get('Retry-After') && headers.get('X-RateLimit-Remaining') !== '0') {
+    // A bare or unreadable 403 can be a rate limit.
+    try {
+      const bytes = await readBytes(response, 4096, AbortSignal.any([signal, AbortSignal.timeout(2000)]));
+      const body: unknown = JSON.parse(decoder.decode(bytes));
+      const message = isRecord(body) && typeof body.message === 'string' ? body.message : '';
+      refused = !limitMessage.test(message) && refusalMessage.test(message);
+    } catch {
+      signal.throwIfAborted();
+    }
+  } else {
+    void response.body?.cancel().catch(() => undefined);
+  }
+  throw new GitHubReadError(status, refused ? 'refused' : 'retry');
 }
 
 export function githubReader(send: GitHubRequest, repo: string, branch: string, signal: AbortSignal, token?: string) {
@@ -100,7 +132,7 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
   }
 
   async function readJson(response: Response, cap: number): Promise<unknown> {
-    const bytes = await readBytes(response, cap, signal);
+    const bytes = await readResponse(response, cap, signal);
     signal.throwIfAborted();
     return JSON.parse(decoder.decode(bytes));
   }
@@ -130,8 +162,10 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     if (cap === undefined || !shaPattern.test(head)) throw new Error('Invalid GitHub file path or commit');
     const response = await request(`${base}/contents/${path}?ref=${head}`);
     if (response.status === 404) {
-      await response.body?.cancel();
-      if (path === 'papers_database.csv' || path === 'interests_database.csv') throw new Error('GitHub required file was not found');
+      void response.body?.cancel().catch(() => undefined);
+      if (path === 'papers_database.csv' || path === 'interests_database.csv') {
+        throw new GitHubReadError(404, 'refused', 'GitHub required file was not found');
+      }
       await verifyRepository();
       // Metadata access can survive loss of Contents permission.
       const commit = await readJson(await request(`${base}/git/commits/${head}`), MiB);
@@ -149,19 +183,19 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     }
     const { sha, size } = info;
     const blob = await request(`${base}/git/blobs/${sha}`, { headers: { Accept: rawMedia } });
-    const bytes = await readBytes(blob, size, signal);
+    const bytes = await readResponse(blob, size, signal);
     if (bytes.length !== size) throw new Error('GitHub blob size mismatch');
     const actualSha = await gitBlobSha(bytes);
     signal.throwIfAborted();
     if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
-    return path.endsWith('.bin') ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
+    return path.endsWith('.bin') || path === 'taste.json' ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
   }
 
   async function readMediaBytes(path: string) {
     if (repo !== mediaRepository || token === undefined || !isMediaAssetPath(path)) {
       throw new Error('Invalid private media read');
     }
-    return readBytes(await request(`${base}/contents/${path}`), MiB, signal);
+    return readResponse(await request(`${base}/contents/${path}`), MiB, signal);
   }
 
   return { head, readAt, request, readMediaBytes };

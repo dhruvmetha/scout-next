@@ -101,6 +101,19 @@ describe('GitHub reads', () => {
     await expect(git.readAt(head, path)).rejects.toThrow('required file');
   });
 
+  it.each([
+    [401, '', {}, 'refused'],
+    [403, 'Resource not accessible by personal access token', {}, 'refused'],
+    [403, 'Resource not accessible by personal access token', { 'Retry-After': '30' }, 'retry'],
+    [403, 'Secondary rate limit', {}, 'retry'],
+    [403, 'Forbidden', {}, 'retry'],
+    [429, '', {}, 'retry'],
+    [503, '', {}, 'retry'],
+  ])('classifies read failure %i %s (%j) as %s', async (status, message, headers, outcome) => {
+    const git = reader(Response.json({ message }, { status, headers }));
+    await expect(git.readAt(head, path)).rejects.toMatchObject({ status, outcome });
+  });
+
   it('reports optional absence after verifying access to the same pinned commit', async () => {
     const git = reader(notFound(), repository(), Response.json({ sha: head }));
     expect(await git.readAt(head, 'papers_state.csv')).toBeNull();
@@ -110,8 +123,8 @@ describe('GitHub reads', () => {
   });
 
   it('rejects an optional 404 when Contents permission is lost but metadata is still readable', async () => {
-    const git = reader(notFound(), repository(), new Response(null, { status: 403 }));
-    await expect(git.readAt(head, 'papers_state.csv')).rejects.toThrow('403');
+    const git = reader(notFound(), repository(), Response.json({ message: 'Resource not accessible by personal access token' }, { status: 403 }));
+    await expect(git.readAt(head, 'papers_state.csv')).rejects.toMatchObject({ status: 403, outcome: 'refused' });
   });
 
   it('rejects a 404 for an unavailable commit', async () => {

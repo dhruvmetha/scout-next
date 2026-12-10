@@ -5,6 +5,7 @@ The baseline is the classic Scout r49 release. [Classic baseline](classic-baseli
 [Classic tests](classic-tests.csv) gives each inventoried file one primary area. The inventory includes files under classic `tests/` that reference the classic `index.html` directly or through a required harness, excluding `tests/fixtures/`. It includes suite runners that reach the page through their child suites. Kind describes Chrome, a JavaScript VM, Python, or other files such as static checks and runners that use several kinds. Dispositions start at `todo`.
 
 [Routes](routes.csv) records the hash forms and fallbacks in `applyHash` and `retiredHash` as r49 ships them. The weekly note and To review open through the menu on Interests and Lists respectively.
+Scout uses native browser history under the routing exception at design spec line 532 because React Router's hash mode needs a history adapter to emit Scout's `#all` spelling.
 
 [Ledger](ledger.csv) follows the 11 areas in design spec section 7 and the ownership windows in section 11. Source references give a function and a one-based line in r49 `index.html`. Test paths are relative to the classic checkout and separated by semicolons. Some rows cite worker tests for the other end of a page operation. An empty classic test field marks a coverage gap. Every row starts `open` with an empty `new_test` field.
 

@@ -1,5 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import seed from '../../public/fixtures/library.json';
+import { loadCatalog } from '../../src/data/catalog';
+import { fixtureGit } from '../../src/data/fixture-git';
+import { gitBlobSha } from '../../src/data/git-blob';
 import { openFixtureLibrary, openInspection } from '../../src/data/library';
+import { lockStorage, signOutStorage } from '../../src/platform/database';
+
+vi.mock('../../src/platform/database', async (load) => ({
+  ...await load<typeof import('../../src/platform/database')>(),
+  lockStorage: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  signOutStorage: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+}));
 
 const token = 'example_read_only_token';
 const key = 'sx-preview-inspection-token';
@@ -7,6 +18,11 @@ const base = 'https://api.github.com/repos/dhruvmetha/scholar-dashboard-data';
 const fixtureBase = 'https://api.github.com/repos/example-owner/fixture-library';
 const head = 'a'.repeat(40);
 const ref = '/git/ref/heads/main';
+const paperPath = 'papers_database.csv';
+const contents = `${base}/contents/${paperPath}?ref=${head}`;
+const sha = 'c1b0730e0133447badcfd47fd144e254807b06e1';
+const blob = `${base}/git/blobs/${sha}`;
+const candidate = 'example_replacement_token';
 const job = '1'.repeat(32);
 const storageName = (name: string) => `sx-preview-${name}`;
 
@@ -30,6 +46,8 @@ function recorder(push?: boolean) {
       }));
     }
     if (url === base + ref) return Promise.resolve(Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: head } }));
+    if (url === contents) return Promise.resolve(Response.json({ type: 'file', path: paperPath, sha, size: 1 }));
+    if (url === blob) return Promise.resolve(new Response('x'));
     throw new Error(`Unexpected ${init?.method ?? 'GET'} ${url}`);
   });
 }
@@ -40,7 +58,10 @@ function invoke(session: ReturnType<typeof openInspection>, url: unknown, method
   return Reflect.apply(request, session, [url, { method }]);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it('starts on in-process fixtures even with an inspection token and pending work in storage', async () => {
   const storage = profile();
@@ -101,6 +122,8 @@ it('denies writes with a token that has push permission', async () => {
   const stronger = 'example_write_token';
   const session = openInspection(stronger, storageName, send);
   expect(await session.head()).toBe(head);
+  expect(storage.getItem(key)).toBe(token);
+  await session.readAt(head, paperPath);
   expect(storage.setItem.mock.calls).toEqual([[key, stronger]]);
   send.mockClear();
   await expect(invoke(session, `${base}/git/trees`, 'POST')).rejects.toThrow('Inspection request denied');
@@ -149,20 +172,111 @@ it('refuses a redirected response', async () => {
   await expect(openInspection(token, storageName, send).head()).rejects.toThrow('Unexpected GitHub response');
 });
 
-it.each(['sign-out', 'switch to fixtures'])('invalidates an in-flight inspection read on %s', async (change) => {
+it('persists a replacement once after the pinned paper blob is verified', async () => {
   const storage = profile();
-  const response = Promise.withResolvers<Response>();
-  const send = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => response.promise);
-  const session = openInspection(token, storageName, send);
-  const pending = session.readAt(head, 'papers_database.csv');
-  const signal = send.mock.calls[0]?.[1]?.signal;
-  if (change === 'sign-out') session.signOut();
+  const send = recorder();
+  const steps = new Map([base, base + ref, contents, blob].map(url => [url, {
+    started: Promise.withResolvers<undefined>(), release: Promise.withResolvers<undefined>(),
+  }]));
+  const session = openInspection(candidate, storageName, async (url, init) => {
+    const step = steps.get(url);
+    step?.started.resolve(undefined);
+    await step?.release.promise;
+    return send(url, init);
+  });
+  const reading = session.head().then(commit => session.readAt(commit, paperPath));
+  const checked = expect(reading).resolves.toMatchObject({ sha, text: 'x' });
+  for (const { started, release } of steps.values()) {
+    await started.promise;
+    expect(storage.getItem(key)).toBe(token);
+    release.resolve(undefined);
+  }
+  await checked;
+  expect(storage.getItem(key)).toBe(candidate);
+  await session.readAt(head, paperPath);
+  expect(storage.setItem.mock.calls).toEqual([[key, candidate]]);
+});
+
+it.each([
+  [403, 'Resource not accessible by personal access token', true],
+  [503, 'Temporarily unavailable', false],
+])('keeps the saved credential when required Contents returns %i', async (status, message, refused) => {
+  const storage = profile();
+  const send = recorder();
+  const session = openInspection(candidate, storageName, (url, init) => url === contents
+    ? Promise.resolve(Response.json({ message }, { status })) : send(url, init));
+  const commit = await session.head();
+  await expect(session.readAt(commit, paperPath)).rejects.toMatchObject({ status });
+  expect(session.signal.aborted).toBe(refused);
+  expect(storage.getItem(key)).toBe(token);
+  expect(storage.setItem).not.toHaveBeenCalled();
+});
+
+it('does not validate a pasted credential with a read made before its head check', async () => {
+  const storage = profile();
+  const session = openInspection(candidate, storageName, recorder());
+  await session.readAt(head, paperPath);
+  await session.head();
+  expect(storage.getItem(key)).toBe(token);
+});
+
+it.each(['lock', 'sign-out', 'switch to fixtures'])('invalidates an in-flight inspection read on %s', async (change) => {
+  const storage = profile();
+  const send = vi.fn(fixtureGit(seed));
+  const paperSha = await gitBlobSha(new TextEncoder().encode(seed[paperPath]));
+  const started = Promise.withResolvers<AbortSignal | null | undefined>();
+  const bytes = Promise.withResolvers<undefined>();
+  const session = openInspection(candidate, storageName, async (url, init) => {
+    if (url === `${base}/git/blobs/${paperSha}`) {
+      started.resolve(init?.signal);
+      await bytes.promise;
+    }
+    return send(url, init);
+  });
+  const publish = vi.fn();
+  const pending = expect(loadCatalog(session).then(publish)).rejects.toThrow('Library session ended');
+  const signal = await started.promise;
+  expect(signal).toBe(session.signal);
+  if (change === 'sign-out') await session.signOut();
+  else if (change === 'lock') await session.lock();
   else openFixtureLibrary(recorder());
   expect(signal?.aborted).toBe(true);
-  send.mockClear();
+  const calls = send.mock.calls.length;
   await expect(invoke(session, `${base}/git/trees`, 'POST')).rejects.toThrow('Library session ended');
-  response.resolve(Response.json({ type: 'file', path: 'papers_database.csv', sha: 'b'.repeat(40), size: 1 }));
-  await expect(pending).rejects.toThrow('Library session ended');
-  expect(send).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledTimes(calls);
+  bytes.resolve(undefined);
+  await pending;
+  expect(publish).not.toHaveBeenCalled();
+  expect(storage.setItem).not.toHaveBeenCalled();
   expect(storage.removeItem.mock.calls).toEqual(change === 'sign-out' ? [[key]] : []);
+  if (change === 'sign-out') expect(vi.mocked(signOutStorage).mock.calls[0]?.[0].signal).toBe(signal);
+  if (change === 'lock') expect(vi.mocked(lockStorage).mock.calls[0]?.[0].signal).toBe(signal);
+});
+
+it('ignores lock and sign-out from an old handle after replacement', async () => {
+  const storage = profile();
+  const old = openInspection(token, storageName, recorder());
+  const current = openInspection(candidate, storageName, recorder());
+  await current.readAt(await current.head(), paperPath);
+  await old.lock();
+  await old.signOut();
+  expect(lockStorage).not.toHaveBeenCalled();
+  expect(signOutStorage).not.toHaveBeenCalled();
+  expect(storage.getItem(key)).toBe(candidate);
+  expect(current.signal.aborted).toBe(false);
+});
+
+it('waits for old storage erasure before authorizing a new session', async () => {
+  profile();
+  const erasure = Promise.withResolvers<undefined>();
+  vi.mocked(signOutStorage).mockReturnValueOnce(erasure.promise);
+  const ending = openFixtureLibrary(recorder()).signOut();
+  const send = recorder();
+  const session = openInspection(candidate, storageName, send);
+  const reading = session.head();
+  await vi.waitFor(() => { expect(signOutStorage).toHaveBeenCalledOnce(); });
+  expect(send).not.toHaveBeenCalled();
+  erasure.resolve(undefined);
+  await ending;
+  await expect(reading).resolves.toBe(head);
 });

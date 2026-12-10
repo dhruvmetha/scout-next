@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor, within } from 'storybook/test';
 import { PaperPost } from '../../src/ui/PaperPost';
-import clip from './fixtures/media/demo.mp4';
+// Inline the fixture so headless WebKit can play it without a writable media cache.
+import clip from './fixtures/media/demo.mp4?inline';
 import thumbnail from './fixtures/media/figure-thumb.webp';
 import fullSize from './fixtures/media/figure.webp';
 import index from './fixtures/media/index.json';
@@ -61,15 +62,16 @@ function hitCenter(element: HTMLElement): Element {
 }
 
 export const TextOnly: Story = {
-  play: async ({ args, canvasElement, userEvent }) => {
+  play: async ({ canvasElement, userEvent }) => {
+    const { takeaway, title, authors } = meta.args;
     const canvas = within(canvasElement);
     const link = canvas.getByRole('link');
-    await expect(link).toHaveAccessibleName(`${args.takeaway} ${args.title} ${args.authors}`);
+    await expect(link).toHaveAccessibleName(`${takeaway} ${title} ${authors}`);
     await expect(link).toHaveAttribute('href', '#paper/sample-pipeline');
     await expect(canvas.queryByRole('img')).not.toBeInTheDocument();
     await expect(canvas.queryByRole('button', { name: /^read$/i })).not.toBeInTheDocument();
 
-    await userEvent.click(hitCenter(canvas.getByText(args.authors)));
+    await userEvent.click(hitCenter(canvas.getByText(authors)));
     await expect(onOverview.mock.calls).toEqual([['#paper/sample-pipeline']]);
 
     const { right, bottom } = canvas.getByRole('article').getBoundingClientRect();
@@ -81,13 +83,59 @@ export const TextOnly: Story = {
   },
 };
 
+const markedText = '<example> & maze';
+
+export const Highlighted: Story = {
+  args: { title: <>Planning in a <mark>{markedText}</mark></> },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const heading = canvas.getByRole('heading', { name: `Planning in a ${markedText}` });
+    await expect(heading).toBeVisible();
+    const mark = canvas.getByRole('mark');
+    await expect(mark).toHaveTextContent(markedText);
+    await expect(mark).toHaveStyle({ color: getComputedStyle(heading).color });
+  },
+};
+
+export const FollowedAuthor: Story = {
+  args: { authors: <><strong>Mira Sample</strong>, Tom Example</> },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const author = canvas.getByRole('strong');
+    await expect(author).toHaveTextContent('Mira Sample');
+    await expect(author).toHaveStyle({ color: getComputedStyle(canvas.getByRole('heading')).color });
+    await userEvent.click(hitCenter(author));
+    await expect(onOverview.mock.calls).toEqual([['#paper/sample-pipeline']]);
+    canvas.getByRole('link').blur();
+  },
+};
+
+export const New: Story = {
+  args: { isNew: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(within(canvas.getByRole('link')).getByText('New')).toBeVisible();
+  },
+};
+
+export const MissingTakeaway: Story = {
+  args: { takeaway: ' ' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const heading = canvas.getByRole('heading', { name: meta.args.title });
+    await expect(heading).toHaveStyle({ fontWeight: '650' });
+    await expect(canvas.getAllByText(meta.args.title)).toEqual([heading]);
+  },
+};
+
 export const MainFigure: Story = {
   args: { media: { figure: { ...entry.figure, src: fullSize }, previewUrl: thumbnail } },
   globals: { viewport: { value: 'tablet' } },
-  play: async ({ args, canvasElement, userEvent }) => {
+  play: async ({ canvasElement, userEvent }) => {
+    const { takeaway, title, authors } = meta.args;
     const canvas = within(canvasElement);
     const open = canvas.getByRole('button', { name: 'Open figure 1' });
-    const ordered = [canvas.getByText(args.takeaway), canvas.getByText(args.title), canvas.getByText(args.authors),
+    const ordered = [canvas.getByText(takeaway), canvas.getByText(title), canvas.getByText(authors),
       open, canvas.getByRole('group', { name: 'Paper actions' })];
     for (const [i, element] of ordered.entries()) {
       const next = ordered[i + 1];
@@ -119,6 +167,9 @@ export const VideoPlaying: Story = {
     await userEvent.click(hitCenter(play));
     const video = canvas.getByLabelText<HTMLVideoElement>('Video player');
     await expect(canvas.getAllByLabelText('Video player')).toHaveLength(1);
+    await expect(video.autoplay).toBe(true);
+    // Storybook's synthetic click does not grant WebKit native autoplay activation.
+    await video.play();
     await waitFor(() => expect(video.currentTime).toBeGreaterThan(0));
     video.pause();
     video.currentTime = 0;
@@ -150,7 +201,7 @@ export const EnlargedText: Story = {
     const save = canvas.getByRole('button', { name: 'Save' });
     const { clientWidth, scrollWidth } = canvasElement.ownerDocument.documentElement;
     await expect(scrollWidth).toBe(clientWidth);
-    await expect(canvas.getByText(args.takeaway)).toHaveStyle({ fontSize: '25.5px' });
+    await expect(canvas.getByText(LongText.args.takeaway)).toHaveStyle({ fontSize: '25.5px' });
 
     await userEvent.tab();
     await expect(link).toHaveFocus();
