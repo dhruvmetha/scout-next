@@ -39,7 +39,7 @@ export function readInterests(bytes: Uint8Array): Table {
   return { header, rows: rows.filter(row => cell(row, 'interest_name').trim()) };
 }
 
-function interestNames(rows: readonly Row[]) {
+export function interestNames(rows: readonly Row[]) {
   const owners = new Map<string, Row>();
   for (const row of rows) {
     for (const name of [cell(row, 'interest_name').trim(), ...names(cell(row, 'aliases'))]) {
@@ -52,26 +52,47 @@ function interestNames(rows: readonly Row[]) {
   return owners;
 }
 
-export function mergeInterests(
-  bytes: Uint8Array, edits: readonly { before: Row | null; after: Row }[],
-) {
-  const { header, rows } = readInterests(bytes);
+export type InterestInverse = { before: Row; after: Row | null; expected: Row; draft?: true };
+export type InterestEdit = { before: Row | null; after: Row; draft?: true; renameFrom?: string } | InterestInverse;
+type InterestMerge = {
+  bytes: Uint8Array; rows: readonly Row[]; inverse: readonly InterestInverse[]; changed: boolean;
+};
+
+export function mergeInterests(bytes: Uint8Array, edits: readonly InterestEdit[]): Uint8Array;
+export function mergeInterests(table: Table, edits: readonly InterestEdit[]): InterestMerge;
+export function mergeInterests(input: Uint8Array | Table, edits: readonly InterestEdit[]): Uint8Array | InterestMerge {
+  const { header, rows } = input instanceof Uint8Array ? readInterests(input) : input;
   const owners = interestNames(rows);
   const merged = new Map(rows.map(row => [row, { ...row }]));
-  const added: Row[] = [];
-  for (const { before, after } of edits) {
+  const added: Record<string, string>[] = [];
+  const inverse: InterestInverse[] = [];
+  for (const [index, edit] of edits.entries()) {
+    const { before, after } = edit;
     const name = cell(after, 'interest_name').trim();
     const oldName = cell(before, 'interest_name').trim();
-    const remote = before ? owners.get(oldName.toLowerCase()) : undefined;
+    const source = before ? owners.get(oldName.toLowerCase()) : undefined;
+    const remote = source && merged.get(source);
+    if ('expected' in edit) {
+      const columns = after ? Object.keys(edit.expected) : [...header, ...Object.keys(edit.expected)];
+      if (!remote || columns.some(column => cell(remote, column) !== cell(edit.expected, column))) {
+        if (index === 0 && name !== oldName) break;
+        continue;
+      }
+    }
+    if (!after) {
+      if (source) merged.delete(source);
+      continue;
+    }
     const renamed = before !== null && name !== oldName;
     if (!before || renamed) {
       if (!name || /[|,]/.test(name) || name.length > 120) throw new Error('The interest name is invalid.');
       const owner = owners.get(name.toLowerCase());
-      if (owner && owner !== remote) throw new Error(`The interest name "${name}" is already in use.`);
+      if (owner && owner !== source) throw new Error(`The interest name "${name}" is already in use.`);
     }
-    if (renamed && !header.includes('aliases')) throw new Error('The directory cannot keep old interest names.');
+    if (renamed && !edit.draft && !header.includes('aliases')) throw new Error('The directory cannot keep old interest names.');
 
-    const row = (remote && merged.get(remote)) ?? Object.fromEntries(header.map(column => [column, '']));
+    const previousRow = remote ? { ...remote } : null;
+    const row = remote ?? Object.fromEntries(header.map(column => [column, '']));
     if (!remote) added.push(row);
     for (const column of header) {
       const value = cell(after, column);
@@ -88,20 +109,49 @@ export function mergeInterests(
         row[column] = value.split(',').map(part => {
           const alias = part.trim();
           const owner = owners.get(alias.toLowerCase());
-          return owner ? part.replace(alias, () => cell(owner, 'interest_name').trim()) : part;
+          return owner ? part.replace(alias, () => cell(merged.get(owner) ?? owner, 'interest_name').trim()) : part;
         }).join(',');
       } else {
         row[column] = value;
       }
     }
-    if (renamed) {
-      const aliases = new Set([...names(cell(row, 'aliases')), oldName, cell(remote ?? null, 'interest_name').trim()]);
-      row.aliases = [...aliases].filter(alias => alias && alias.toLowerCase() !== name.toLowerCase()).join('|');
+    if (renamed && !edit.draft) {
+      const aliases = names(cell(row, 'aliases')).filter(alias => alias.toLowerCase() !== name.toLowerCase());
+      const saved = [oldName, cell(previousRow, 'interest_name').trim()].filter(alias => alias && alias !== name);
+      row.aliases = [...new Set([...aliases, ...saved])].join('|');
+    }
+    const written = { ...row };
+    const changed = header.filter(column => cell(previousRow, column) !== cell(written, column));
+    if (!previousRow) {
+      inverse.push({ before: written, after: null, expected: written });
+    } else if (changed.length) {
+      const checked = changed.filter(column => column !== 'aliases');
+      if (header.includes('date_updated')) checked.push('date_updated');
+      inverse.push({
+        before: written, after: previousRow, ...(edit.draft && { draft: edit.draft }),
+        expected: Object.fromEntries(checked.map(column => [column, cell(written, column)])),
+      });
+    }
+    const retired = 'expected' in edit ? undefined : edit.renameFrom ?? (renamed ? oldName : undefined);
+    if (retired && header.includes('related_to')) {
+      for (const peer of [...merged.values(), ...added]) {
+        const before = cell(peer, 'related_to');
+        if (peer === row || !before) continue;
+        const related = before.split(',').map(part => part.trim().toLowerCase() === retired.toLowerCase()
+          ? part.replace(part.trim(), () => name) : part).join(',');
+        if (related === before) continue;
+        const previousPeer = { ...peer };
+        peer.related_to = related;
+        inverse.push({ before: { ...peer }, after: previousPeer, expected: { related_to: related } });
+      }
     }
   }
   const final = [...merged.values(), ...added];
   interestNames(final);
-  return writeTable(header, final, interestsLimit);
+  const bytes = writeTable(header, final, interestsLimit);
+  return input instanceof Uint8Array ? bytes : {
+    bytes, rows: final, inverse, changed: inverse.length > 0 || final.length !== rows.length,
+  };
 }
 
 function oversizedPeopleField(value: string) {
