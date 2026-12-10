@@ -102,6 +102,17 @@ test.each([
   expect(() => readDailyLedger(JSON.stringify(ledger).replace('"schema":1', replacement))).toThrow('Daily');
 });
 
+test('union refuses two valid Daily ledgers whose combined UTF-8 bytes exceed 4 MiB', () => {
+  const largeDecision = {
+    ...decision, delta: { fields: {}, lists: Array.from({ length: 7_000 }, (_, i) => ({
+      id: String(i), name: '界'.repeat(100), before: false, after: true, added_at: at,
+    })) },
+  };
+  const left = readDailyLedger(JSON.stringify({ ...ledger, operations: { [id]: largeDecision } }));
+  const right = readDailyLedger(JSON.stringify({ ...ledger, operations: { [otherId]: largeDecision } }));
+  expect(() => mergeDailyLedgers(left, right)).toThrow('4 MiB');
+});
+
 test('a Daily ledger preserves observed predecessors', () => {
   const operation = { ...decision, predecessor: otherId, predecessors: [otherId] };
   const doc = { ...ledger, operations: { [id]: operation } };

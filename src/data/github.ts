@@ -1,7 +1,9 @@
 import { gitBlobSha } from './git-blob';
 import { isRecord } from './json';
+import type { captureLibraryCache } from './library-cache';
 
 export type GitHubRequest = (url: string, init?: RequestInit) => Promise<Response>;
+export type FileCache = Pick<NonNullable<Awaited<ReturnType<typeof captureLibraryCache>>>, 'getFile' | 'putFile'>;
 
 export class GitHubReadError extends Error {
   constructor(
@@ -164,7 +166,7 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
     return commit.sha;
   }
 
-  async function readAt(head: string, path: string) {
+  async function readAt(head: string, path: string, cache?: FileCache) {
     const cap = fileCap(path);
     if (cap === undefined || !shaPattern.test(head)) throw new Error('Invalid GitHub file path or commit');
     const response = await request(`${base}/contents/${path}?ref=${head}`);
@@ -189,14 +191,21 @@ export function githubReader(send: GitHubRequest, repo: string, branch: string, 
       throw new Error('Invalid GitHub Contents metadata');
     }
     const { sha, size } = info;
-    const blob = await request(`${base}/git/blobs/${sha}`, { headers: { Accept: rawMedia } });
-    const bytes = await readResponse(blob, size, signal);
-    if (bytes.length !== size) throw new Error('GitHub blob size mismatch');
-    const actualSha = await gitBlobSha(bytes);
+    const cached = cache ? await cache.getFile(path, { sha, size }).catch(() => null) : null;
     signal.throwIfAborted();
-    if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
-    return path.endsWith('.bin') || path === 'taste.json' || path.startsWith('media/')
+    let bytes = cached;
+    if (!bytes) {
+      const blob = await request(`${base}/git/blobs/${sha}`, { headers: { Accept: rawMedia } });
+      bytes = await readResponse(blob, size, signal);
+      if (bytes.length !== size) throw new Error('GitHub blob size mismatch');
+      const actualSha = await gitBlobSha(bytes);
+      signal.throwIfAborted();
+      if (actualSha !== sha) throw new Error('GitHub blob SHA mismatch');
+    }
+    const file = path.endsWith('.bin') || path === 'taste.json' || path.startsWith('media/')
       ? { bytes, sha } : { bytes, sha, text: decoder.decode(bytes) };
+    if (!cached && cache) void cache.putFile(path, sha, bytes).catch(() => undefined);
+    return file;
   }
 
   async function readMediaBytes(path: string) {

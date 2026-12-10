@@ -1,3 +1,4 @@
+import type { Paper } from '../catalog';
 import { isRecord } from '../json';
 
 type ListDefinition = {
@@ -110,4 +111,9 @@ export function resolveListName(lists: ListDefinitions, name: string, id?: strin
   const [live] = matches.filter(list => !list.deleted)
     .sort((a, b) => a.created.localeCompare(b.created) || a.name.localeCompare(b.name));
   return live ? live.name : matches.length ? null : name;
+}
+
+export function paperIsSaved(paper: Pick<Paper, 'is_starred' | 'user_lists'>, lists: ListDefinitions): boolean {
+  return paper.is_starred === 'true' || (paper.user_lists ?? '').split('|').some(name =>
+    name !== '' && !machineLanes.includes(name) && resolveListName(lists, name) !== null);
 }

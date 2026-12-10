@@ -1,5 +1,5 @@
 import { type Paper } from './catalog';
-import { machineLanes, mergeListDefinitions, readListDefinitions, readingListsPath, resolveListName } from './formats/lists';
+import { machineLanes, mergeListDefinitions, paperIsSaved, readListDefinitions, readingListsPath } from './formats/lists';
 import { mergePaperEdits, readPaperPair } from './formats/papers';
 import { type openFixtureLibrary } from './library';
 import { writePinned } from './pinned-write';
@@ -61,10 +61,8 @@ function strengthInterest(edit: CapturedPaperEdit, canonicalInterest: CanonicalI
 }
 
 function canPass(paper: Paper, lists: Lists) {
-  return !paper.id.startsWith('up-') && paper.is_hidden !== 'true' && (paper.is_passed === 'true' || (
-    paper.is_starred !== 'true' && !(paper.user_lists ?? '').split('|')
-      .some(name => name && !machineLanes.includes(name) && resolveListName(lists, name) !== null)
-  ));
+  return !paper.id.startsWith('up-') && paper.is_hidden !== 'true'
+    && (paper.is_passed === 'true' || !paperIsSaved(paper, lists));
 }
 
 function destination(lists: Lists, listId: string | undefined, created?: Lists[string]) {

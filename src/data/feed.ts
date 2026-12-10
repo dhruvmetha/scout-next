@@ -1,5 +1,5 @@
 import type { Catalog, Paper } from './catalog';
-import { machineLanes, resolveListName } from './formats/lists';
+import { paperIsSaved } from './formats/lists';
 import { bestOrder, latestOrder, recentlyAddedOrder, scoreParts } from './ranking';
 
 type Screen = 'foryou' | 'following';
@@ -50,9 +50,7 @@ export function feedPool(catalog: Catalog, screen: Screen) {
     const names = followedNames(catalog);
     return visible.filter(paper => matchedAuthors(paper, names, true));
   }
-  return visible.filter(paper => paper.is_read !== 'true' && paper.is_starred !== 'true'
-    && !(paper.user_lists ?? '').split('|').some(name =>
-      name && !machineLanes.includes(name) && resolveListName(catalog.lists, name) !== null)
+  return visible.filter(paper => paper.is_read !== 'true' && !paperIsSaved(paper, catalog.lists)
     && scoreParts(paper, catalog).matches.length);
 }
 

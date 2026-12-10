@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { fixtureApi, scoutServer } from './scout-server';
 
 const target = 'synthetic/private-papers@main';
 const paper = 'papers_database.csv';
+const ledgerPath = 'daily_handled.json';
+const currentPath = 'daily/current.json';
+const ledger = '{"schema":1, "operations":{}, "undone":[]}\n';
 const csv = 'id,title,authors,relevance_tier,arxiv_id,doi,source_ref,machine_strengths,machine_topics,machine_pdf_url\n';
 const original = csv + 'example-moon,Folding a moon,Mira Example,probably,,,,,,\n';
 const changed = original.replace('Folding a moon', 'Folding a star');
@@ -14,6 +19,8 @@ const info = (text: string) => ({
 });
 
 declare const CacheModule: typeof import('../../src/data/library-cache');
+declare const Daily: typeof import('../../src/data/daily-view');
+declare const GitHub: typeof import('../../src/data/github');
 declare const Database: typeof import('../../src/platform/database');
 declare const fixtureSession: AbortController;
 declare const fixtureCache: NonNullable<Awaited<ReturnType<typeof CacheModule.captureLibraryCache>>>;
@@ -27,6 +34,14 @@ declare function cacheConnectionOpened(): Promise<undefined>;
 declare function cacheDeletionStarted(): Promise<undefined>;
 
 const assets = new Map<string, string>();
+const bindingsModule = `
+  import * as CacheModule from './cache.js';
+  import * as Database from './database.js';
+  import * as Daily from './daily.js';
+  import * as GitHub from './github.js';
+  Object.assign(globalThis, { CacheModule, Database, Daily, GitHub });
+`;
+
 test.beforeAll(async () => {
   for (const identity of ['production', 'preview']) {
     const output = await build({
@@ -36,7 +51,10 @@ test.beforeAll(async () => {
       build: {
         write: false,
         lib: {
-          entry: { cache: 'src/data/library-cache.ts', database: 'src/platform/database.ts' },
+          entry: {
+            cache: 'src/data/library-cache.ts', database: 'src/platform/database.ts',
+            daily: 'src/data/daily-view.ts', github: 'src/data/github.ts',
+          },
           formats: ['es'],
           fileName: (_format, entry) => entry + '.js',
         },
@@ -45,26 +63,25 @@ test.beforeAll(async () => {
     for (const bundle of [output].flat()) {
       if (!('output' in bundle)) throw new Error('Expected built cache modules');
       for (const chunk of bundle.output) {
-        if (chunk.type === 'chunk') assets.set(`/cache-test/${identity}/${chunk.fileName}`, chunk.code);
+        if (chunk.type === 'chunk') assets.set(`/scout-next/cache-test/${identity}/${chunk.fileName}`, chunk.code);
       }
     }
   }
 });
 
-async function loadCache(page: Page, origin: string, identity = 'production') {
-  const path = `/cache-test/${identity}/`;
-  await page.route(origin + path + '**', (route) => {
-    const request = new URL(route.request().url()).pathname;
-    const code = assets.get(request);
-    if (code !== undefined) return route.fulfill({ contentType: 'text/javascript', body: code });
-    if (request !== path) return route.abort();
-    return route.fulfill({ contentType: 'text/html', body: `<script type="module">
-      import * as CacheModule from './cache.js';
-      import * as Database from './database.js';
-      Object.assign(globalThis, { CacheModule, Database });
-    </script>` });
-  });
-  await page.goto(origin + path);
+async function loadCache(page: Page, origin: string, identity = 'production', servedPath?: string) {
+  const path = `/scout-next/cache-test/${identity}/`;
+  if (!servedPath) {
+    await page.route(origin + path + '**', (route) => {
+      const request = new URL(route.request().url()).pathname;
+      const code = assets.get(request);
+      if (code !== undefined) return route.fulfill({ contentType: 'text/javascript', body: code });
+      if (request !== path) return route.abort();
+      return route.fulfill({ contentType: 'text/html', body: `<script type="module">${bindingsModule}</script>` });
+    });
+  }
+  await page.goto(origin + (servedPath ? '/scout-next/' : path));
+  if (servedPath) await page.addScriptTag({ type: 'module', url: origin + servedPath + 'bindings.js' });
   await page.evaluate(async (target) => {
     const fixtureSession = new AbortController();
     const cache = await CacheModule.captureLibraryCache(target, 'main', {
@@ -106,6 +123,10 @@ test('Classic and production share an encrypted snapshot and its original expiry
       };
     }, { paper, old: info(original), fresh: info(changed), original, changed });
     expect(result.snapshot?.at).toBe(timestamp);
+    expect(Object.keys(result.snapshot?.files ?? {}).sort()).toEqual([
+      'groups_database.csv', 'interests_database.csv', 'papers_database.csv', 'papers_state.csv',
+      'people_database.csv', 'reading_lists.json',
+    ]);
     expect(result.snapshot?.files['people_database.csv']).toBe('unread');
     expect(result.snapshot?.files['reading_lists.json']).toBeNull();
     expect(result.regular).toBe(original);
@@ -128,6 +149,85 @@ test('Classic and production share an encrypted snapshot and its original expiry
     await context.close();
     await server.close();
   }
+});
+
+test.describe('Daily with the service worker', () => {
+  test.use({ serviceWorkers: 'allow' });
+
+  test('daily-read caches verified ledger bytes only in the encrypted regular record', async ({ context, page }) => {
+    const bare = {
+      blocked: [], day: '2001-02-03', generated_at: '2001-02-03T00:00:00Z',
+      handled_sha256: '0'.repeat(64), library_commit: '1'.repeat(40), schema: 1, sections: [],
+    };
+    const manifest = {
+      ...bare, generation: createHash('sha256').update(JSON.stringify(bare)).digest('hex'),
+    };
+    const current = JSON.stringify(manifest);
+    const dir = await mkdtemp('.tmp/w45-preview/cache-test-');
+    const server = await scoutServer(context, { [ledgerPath]: ledger, [currentPath]: current });
+    try {
+      // WebKit can send requests from controlled pages straight to the server.
+      await Promise.all([writeFile(dir + '/bindings.js', bindingsModule),
+        ...Array.from(assets).filter(([path]) => path.startsWith('/scout-next/cache-test/preview/'))
+          .map(([path, code]) => writeFile(dir + '/' + basename(path), code))]);
+      await page.goto(server.origin + '/scout-next/');
+      await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+      await loadCache(page, server.origin, 'preview', '/scout-next/' + basename(dir) + '/');
+      const result = await page.evaluate(async ({ currentPath, ledgerPath, ledgerInfo, currentInfo, current }) => {
+        const signal = fixtureSession.signal;
+        const reader = GitHub.githubReader(async (url, init) => {
+          const { pathname, search } = new URL(url);
+          const response = await fetch('/__test__/git' + pathname + search, { ...init, cache: 'no-store' });
+          return new Response(response.body, { status: response.status, headers: response.headers });
+        }, 'synthetic/private-papers', 'main', signal);
+        const head = await reader.head();
+        let cacheWrite: Promise<boolean> | undefined;
+        const cache = {
+          getFile: fixtureCache.getFile.bind(fixtureCache),
+          putFile(...args: Parameters<typeof fixtureCache.putFile>) {
+            cacheWrite = fixtureCache.putFile(...args);
+            return cacheWrite;
+          },
+        };
+        const bundle = await Daily.readDailyAt({ ...reader, signal, cache },
+          { head, papers: [], interests: [], people: [], lists: {} });
+        if (!await cacheWrite) throw new Error('Daily ledger was not cached');
+        const badWrite = await fixtureCache.putFile(ledgerPath, ledgerInfo.sha, new TextEncoder().encode('{}'));
+        const manifestWrite = await fixtureCache.putFile(currentPath, currentInfo.sha, new TextEncoder().encode(current));
+        const db = await Database.openDatabase('scholar_library_cache');
+        try {
+          const records = await Database.databaseTransaction(db, ['entries'], 'readonly',
+            (tx) => tx.objectStore('entries').getAllKeys());
+          const record: unknown = await Database.databaseTransaction(db, ['entries'], 'readonly',
+            (tx) => tx.objectStore('entries').get('file:' + ledgerPath));
+          const cacheUrls = (await Promise.all((await caches.keys()).map(async name => (await caches.open(name)).keys()))).flat();
+          return {
+            bundle, records, badWrite, manifestWrite,
+            bytes: new TextDecoder().decode((await fixtureCache.getFile(ledgerPath, ledgerInfo)) ?? undefined),
+            ciphertext: record && typeof record === 'object' && 'ct' in record && record.ct instanceof ArrayBuffer
+              ? record.ct.byteLength : null,
+            worker: navigator.serviceWorker.controller?.scriptURL,
+            cachedDaily: cacheUrls.filter(request => [currentPath, ledgerPath, currentInfo.sha, ledgerInfo.sha]
+              .some(value => request.url.includes(value))).map(request => request.url),
+          };
+        } finally {
+          db.close();
+        }
+      }, { currentPath, ledgerPath, ledgerInfo: info(ledger), currentInfo: info(current), current });
+      expect(result.bundle).toEqual({ current: manifest, ledger: { schema: 1, operations: {}, undone: [] } });
+      expect(result.records).toEqual(['file:' + ledgerPath, 'key']);
+      expect(result.ciphertext).toBe(info(ledger).size + 16);
+      expect(result.bytes).toBe(ledger);
+      expect(result.badWrite).toBe(false);
+      expect(result.manifestWrite).toBe(false);
+      expect(result.worker).toBe(server.origin + '/scout-next/sw.js');
+      expect(result.cachedDaily).toEqual([]);
+    } finally {
+      await context.close();
+      await server.close();
+      await rm(dir, { recursive: true });
+    }
+  });
 });
 
 test('files reject mismatched identity, blob metadata and authenticated data', async ({ page, baseURL }) => {
@@ -197,22 +297,24 @@ test('complete snapshots compare revisions and expire after 14 days', async ({ p
   expect(result).toEqual([true, false, info(original).sha, null]);
 });
 
-test('lock revokes the cache session and keeps its encrypted copy', async ({ page, baseURL }) => {
+test('lock revokes pending cache reads and Daily ledger writes and keeps the encrypted copy', async ({ page, baseURL }) => {
   if (!baseURL) throw new Error('Missing local test origin');
   await loadCache(page, new URL(baseURL).origin, 'preview');
-  const result = await page.evaluate(async ({ target, paper, original, expected }) => {
+  const result = await page.evaluate(async ({ target, paper, original, expected, ledgerPath, ledger, ledgerInfo }) => {
     const stored = await fixtureCache.putFile(paper, expected.sha, new TextEncoder().encode(original));
     const pending = fixtureCache.getFile(paper, expected);
+    const write = fixtureCache.putFile(ledgerPath, ledgerInfo.sha, new TextEncoder().encode(ledger));
     await Database.lockStorage(fixtureSession);
     const fresh = await CacheModule.captureLibraryCache(target, 'main', {
       signal: new AbortController().signal, authorization: () => 'verified',
     });
     return {
-      stored, late: await pending, locked: await fixtureCache.getFile(paper, expected),
+      stored, late: await pending, locked: await fixtureCache.getFile(paper, expected), wrote: await write,
+      lateLedger: await fresh?.getFile(ledgerPath, ledgerInfo),
       reopened: new TextDecoder().decode((await fresh?.getFile(paper, expected)) ?? undefined),
     };
-  }, { target, paper, original, expected: info(original) });
-  expect(result).toEqual({ stored: true, late: null, locked: null, reopened: original });
+  }, { target, paper, original, expected: info(original), ledgerPath, ledger, ledgerInfo: info(ledger) });
+  expect(result).toEqual({ stored: true, late: null, locked: null, reopened: original, wrote: false, lateLedger: null });
 });
 
 test('sign-out fences out a write that started in an older tab', async ({ context, page, baseURL }) => {
@@ -225,7 +327,7 @@ test('sign-out fences out a write that started in an older tab', async ({ contex
   const beforeDelete = Promise.withResolvers<undefined>();
   await page.exposeFunction('cacheConnectionOpened', () => { oldOpen.resolve(undefined); });
   await eraser.exposeFunction('cacheDeletionStarted', () => { beforeDelete.resolve(undefined); });
-  const write = page.evaluate(({ paper, original, sha }) => {
+  const write = page.evaluate(({ ledgerPath, ledger, sha }) => {
     const open = indexedDB.open.bind(indexedDB);
     indexedDB.open = (name, version) => {
       const request = open(name, version);
@@ -238,8 +340,8 @@ test('sign-out fences out a write that started in an older tab', async ({ contex
       }
       return request;
     };
-    return fixtureCache.putFile(paper, sha, new TextEncoder().encode(original));
-  }, { paper, original, sha: info(original).sha });
+    return fixtureCache.putFile(ledgerPath, sha, new TextEncoder().encode(ledger));
+  }, { ledgerPath, ledger, sha: info(ledger).sha });
   await Promise.race([oldOpen.promise, write.then(() => { throw new Error('The write never opened its connection'); })]);
   const erase = eraser.evaluate(async () => {
     const heldCache = await Database.openDatabase('scholar_library_cache');

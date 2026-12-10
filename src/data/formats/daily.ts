@@ -193,7 +193,9 @@ export function mergeDailyLedgers(left: DailyLedger, right: DailyLedger): DailyL
     }
     operations[id] = decision;
   }
-  return { schema: 1, operations, undone: sortedUnique([...left.undone, ...right.undone]) };
+  const ledger: DailyLedger = { schema: 1, operations, undone: sortedUnique([...left.undone, ...right.undone]) };
+  if (encoder.encode(canonicalJson(ledger)).length > ledgerCap) throw new Error('Daily ledger exceeds 4 MiB');
+  return ledger;
 }
 
 function matchingListNames(names: Set<string>, name: string, definitions: Definitions) {
