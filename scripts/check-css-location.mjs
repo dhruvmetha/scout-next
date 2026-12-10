@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 
 const excluded = new Set([
-  '.git', 'node_modules', 'dist', 'src/tokens/build', 'tests/rules/fixtures',
+  '.git', '.tmp', 'node_modules', 'dist', 'src/tokens/build', 'tests/rules/fixtures',
 ]);
 const directories = [''];
 
