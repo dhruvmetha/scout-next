@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { build } from 'vite';
-import { fixtureApi, notesModulePath, scoutServer } from './scout-server';
+import { expect, type Page } from '@playwright/test';
+import { decryptJson, encryptJson, unlockVault } from '../../src/data/vault';
+import { fixtureApi, scoutServer } from './scout-server';
+import { scoutTest as test } from './store-fixtures';
 
 const paper = 'example-paper-amber';
 const other = 'example-paper-blue';
@@ -33,24 +33,23 @@ declare function saveCompetitor(): Promise<void>;
 
 test.use({ serviceWorkers: 'block' });
 
-let notesModule: Buffer;
-test.beforeAll(async () => {
-  const outDir = await mkdtemp('.tmp/mixed-history-');
-  try {
-    await build({
-      configFile: false,
-      publicDir: false,
-      logLevel: 'warn',
-      build: { outDir, lib: { entry: 'src/data/library.ts', formats: ['es'], fileName: 'library' } },
-    });
-    notesModule = await readFile(outDir + '/library.js');
-  } finally {
-    await rm(outDir, { recursive: true, force: true });
-  }
-});
+declare const ScoutLibrary: typeof import('../../src/data/library');
+declare const ScoutDatabase: typeof import('../../src/platform/database');
+declare const ScoutVault: typeof import('../../src/data/vault');
+declare const ScoutWriter: typeof import('../../src/data/pinned-write');
+declare const fixtureLibrary: ReturnType<typeof ScoutLibrary.openFixtureLibrary>;
 
-for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both edits, ${winner} publishes first`, async ({ context }) => {
-  const server = await scoutServer(context, { 'annotations/_vault.json': JSON.stringify(vault) }, notesModule);
+async function loadNext(page: Page, origin: string) {
+  await page.goto(origin + '/scout-next/');
+  await page.addScriptTag({ type: 'module', url: origin + '/scout-next/test-modules.js' });
+  await page.evaluate(() => {
+    Object.assign(globalThis, { fixtureLibrary: ScoutLibrary.openFixtureLibrary(fetch.bind(window)) });
+  });
+}
+
+for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both edits, ${winner} publishes first`, async ({ context, scoutBuild }) => {
+  const server = await scoutServer(context, { 'annotations/_vault.json': JSON.stringify(vault) });
+  server.serveBuild(scoutBuild);
   try {
     const classic = await context.newPage();
     await classic.addInitScript(() => {
@@ -83,8 +82,7 @@ for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both
     expect(seeded.note).toEqual(baseline);
 
     const next = await context.newPage();
-    await next.goto(server.origin + '/scout-next/');
-    const entry = server.origin + notesModulePath;
+    await loadNext(next, server.origin);
 
     const classicTime = '2001-02-04T00:00:00.000Z';
     const nextTime = '2001-02-05T00:00:00.000Z';
@@ -115,15 +113,8 @@ for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both
       ],
     });
 
-    const saveNext = () => next.evaluate(async ({ entry, vault, paper, pending, race, fixtureApi }) => {
-      const module: unknown = await import(entry);
-      if (!module || typeof module !== 'object' || !('openFixtureLibrary' in module) || typeof module.openFixtureLibrary !== 'function') {
-        throw new Error('The built Next data entry must open the fixture library');
-      }
-      const material = await crypto.subtle.importKey('raw', new TextEncoder().encode('example-passphrase'), 'PBKDF2', false, ['deriveKey']);
-      const key = await crypto.subtle.deriveKey({
-        name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(atob(vault.salt), (c) => c.charCodeAt(0)), iterations: vault.iter,
-      }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const saveNext = () => next.evaluate(async ({ vault, paper, pending, race }) => {
+      const key = await ScoutVault.unlockVault(vault, 'example-passphrase');
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const open = indexedDB.open('sx-preview-scholar_notes', 1);
         open.onupgradeneeded = () => {
@@ -142,19 +133,15 @@ for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both
         });
         let raced = false;
         const request = async (url: string, init?: RequestInit) => {
-          const path = url.replace('https://api.github.com/repos/example-owner/fixture-library', fixtureApi);
-          const response = await fetch(path, init);
-          if (race && !raced && response.ok && new URL(path).pathname.endsWith('/contents/annotations/' + paper + '.json')) {
+          const response = await fetch(url, init);
+          if (race && !raced && response.ok && new URL(url).pathname.endsWith('/contents/annotations/' + paper + '.json')) {
             raced = true;
             await saveCompetitor();
           }
-          return new Response(response.body, { status: response.status, headers: response.headers });
+          return response;
         };
-        const library: unknown = Reflect.apply(module.openFixtureLibrary, undefined, [request]);
-        if (!library || typeof library !== 'object' || !('flushNotes' in library) || typeof library.flushNotes !== 'function') {
-          throw new Error('The fixture library must export the notes command');
-        }
-        await Reflect.apply(library.flushNotes, library, [{ key, meta: vault, generation: new AbortController() }]);
+        const library = ScoutLibrary.openFixtureLibrary(request);
+        await library.flushNotes({ key, meta: vault, generation: new AbortController() });
         return await new Promise<unknown>((resolve, reject) => {
           const read = db.transaction('files').objectStore('files').getAll();
           read.onsuccess = () => { resolve(read.result); };
@@ -163,7 +150,7 @@ for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both
       } finally {
         db.close();
       }
-    }, { entry, vault, paper, pending, race: winner === 'Classic', fixtureApi });
+    }, { vault, paper, pending, race: winner === 'Classic' });
 
     let competing: string | undefined;
     let nextRecords: unknown;
@@ -239,6 +226,212 @@ for (const winner of ['Classic', 'Next'] as const) test(`mixed notes retain both
     expect(final.dirty).toEqual([]);
     expect(nextRecords).toMatchObject([{ dirty: false }, { dirty: false }]);
   } finally {
+    await server.close();
+  }
+});
+
+const folder = 'annotations/';
+const upload = 'up-0123456789ab';
+const uploadName = 'upload-state-' + upload;
+const uploadPath = folder + uploadName + '.json';
+const vaultPath = folder + '_vault.json';
+const indexPath = folder + '_index.json';
+const paperPath = folder + paper + '.json';
+const refUpdate = '/git/refs/heads/main';
+const inputs = [vaultPath, uploadPath, indexPath, paperPath];
+const noteSecret = 'Secret accordion fold';
+const colorSecret = 'Private label for orange';
+const handSecret = 'private-pencil-stroke';
+const uploadSecret = 'Confidential paper prototype';
+const handwriting = {
+  id: 'handwriting', kind: 'note', page: 1, quote: '', rects: [[0.1, 0.1, 0.2, 0.1]], note: '\u2060',
+  hand: { h: 0.2, strokes: [{ id: handSecret, color: '#aabbcc', w: 0.01, pts: [[0.1, 0.1], [0.2, 0.2]] }] },
+};
+const mine = { ...baseEntry, id: 'mine', text: noteSecret };
+const later = { ...baseEntry, id: 'later', created: '2001-02-05', text: 'Try the next fold.' };
+const competingNote = { ...baseEntry, id: 'worker', created: '2001-02-04', text: 'Open the paper model.' };
+const localPaper = { ...notes(paper, [mine]), annos: [handwriting] };
+const localIndex = { v: 1, papers: { [other]: count(0, updated) }, colors: { orange: colorSecret } };
+const oldUpload = { v: 1, id: uploadName, upload, state: { futureFeature: { at: updated, title: uploadSecret } } };
+const localUpload = { v: 1, id: uploadName, upload, state: { review: { done: true, doneAt: updated } } };
+const protectedFiles = {
+  'media/index.json': '{ "schema": 1, "papers": {} }\n',
+  'daily/current.json': '{"blocked":[],"day":"2001-02-03","generated_at":"2001-02-03T00:00:00Z",'
+    + '"handled_sha256":"9a55af86540564011503656358a9eba0046d507acb9a32b5717c86a90a2f4ecd",'
+    + '"library_commit":"1111111111111111111111111111111111111111","schema":1,"sections":[],'
+    + '"generation":"07005d0995d6de96b920c16b8b6bfad994698a15e495686f6a3dc2cc0b84918f"}\n',
+};
+
+const races = inputs.flatMap(path => (['before', 'after'] as const).map(when => ({ path, when })));
+const failures = [
+  ...races,
+  ...(['409', 'lost success', 'offline restart', 'vault reset', 'permission loss', 'conflicting create'] as const)
+    .map(when => ({ path: refUpdate, when })),
+];
+
+for (const { when, path } of failures) test(`fixture recovery: ${when} ${path}`, async ({ context, page, scoutBuild }) => {
+  const key = await unlockVault(vault, 'example-passphrase');
+  const server = await scoutServer(context, {
+    ...protectedFiles,
+    [vaultPath]: JSON.stringify(vault),
+    [paperPath]: JSON.stringify(await encryptJson(key, notes(paper, []))),
+    [uploadPath]: JSON.stringify(await encryptJson(key, oldUpload)),
+  });
+  server.serveBuild(scoutBuild);
+  const initial = await server.head();
+  const competitor = JSON.stringify(await encryptJson(key, notes(paper, [competingNote])));
+  const claimed = 'annotations/' + other + '.json';
+  const differentCreate = JSON.stringify(await encryptJson(key, notes(other, [competingNote])));
+  let next = page;
+  let worker: string | undefined;
+  let injected = false;
+  try {
+    await loadNext(next, server.origin);
+    await next.evaluate(async ({ paperPath, uploadPath, indexPath, localPaper, localIndex, localUpload, vault }) => {
+      const key = await ScoutVault.unlockVault(vault, 'example-passphrase');
+      for (const [dbName, path, value] of [
+        ['scholar_notes', paperPath, localPaper], ['scholar_notes', indexPath, localIndex],
+        ['scholar_upload_state', uploadPath, localUpload],
+      ] as const) {
+        const env = await ScoutVault.encryptJson(key, value);
+        const db = await ScoutDatabase.openDatabase(dbName);
+        try {
+          await ScoutDatabase.databaseTransaction(db, ['files'], 'readwrite',
+            tx => tx.objectStore('files').put({ env, base: null, sha: null, dirty: true }, path.slice('annotations/'.length)));
+        } finally {
+          db.close();
+        }
+      }
+    }, { paperPath, uploadPath, indexPath, localPaper, localIndex, localUpload, vault });
+
+    const flush = () => next.evaluate(async (vault) => {
+      const key = await ScoutVault.unlockVault(vault, 'example-passphrase');
+      const generation = new AbortController();
+      try {
+        await fixtureLibrary.flushNotes({ key, meta: vault, generation });
+        return 'saved';
+      } catch (error) {
+        return String(error);
+      } finally {
+        generation.abort();
+      }
+    }, vault);
+    const pending = () => next.evaluate(async ({ name, vault }) => {
+      const db = await ScoutDatabase.openDatabase('scholar_notes');
+      try {
+        const record = await ScoutDatabase.databaseTransaction(db, ['files'], 'readonly', tx => tx.objectStore('files').get(name));
+        if (!record || typeof record !== 'object' || !('env' in record)) throw new Error('Missing pending note');
+        return { record, plain: await ScoutVault.decryptJson(await ScoutVault.unlockVault(vault, 'example-passphrase'), record.env) };
+      } finally {
+        db.close();
+      }
+    }, { name: paper + '.json', vault });
+
+    const before = server.requests.length;
+    server.inject(async (request, apply) => {
+      if (request.client !== next) return apply();
+      if (when === 'offline restart' && !injected && request.path === '/git/ref/heads/main') throw new TypeError('Fixture connection failed');
+      if (injected || request.path !== (when === 'before' || when === 'after' ? '/contents/' + path : path)) return apply();
+      injected = true;
+      if (when === 'permission loss') return Response.json({ message: 'Forbidden' }, { status: 403 });
+      if (when === 'vault reset') {
+        // Let the stale candidate hit the moved branch before its retry reads the reset.
+        worker = await server.advance({ [vaultPath]: null });
+        return apply();
+      }
+      if (when === 'conflicting create') {
+        worker = await server.advance({ [claimed]: differentCreate });
+        return apply();
+      }
+      const response = when === 'after' || when === 'lost success' ? await apply() : null;
+      if (when === 'lost success') {
+        await next.evaluate(async ({ vault, name, localPaper, later, updated }) => {
+          const db = await ScoutDatabase.openDatabase('scholar_notes');
+          try {
+            const key = await ScoutVault.unlockVault(vault, 'example-passphrase');
+            const env = await ScoutVault.encryptJson(key, { ...localPaper, entries: [...localPaper.entries, later] });
+            await ScoutDatabase.databaseTransaction(db, ['files'], 'readwrite', tx =>
+              tx.objectStore('files').put({ env, sha: null, base: updated, dirty: true }, name));
+          } finally {
+            db.close();
+          }
+        }, { vault, name: paper + '.json', localPaper, later, updated });
+        worker = await server.advance({ 'worker-marker.json': '{}\n' });
+        throw new TypeError('Lost successful fixture response');
+      }
+      worker = await server.advance({ [paperPath]: competitor });
+      return when === '409' ? Response.json({ message: 'Conflict' }, { status: 409 }) : response ?? apply();
+    });
+
+    if (when === 'offline restart') {
+      expect(await flush()).toMatch(/fetch|network|load/i);
+      expect((await pending()).record).toMatchObject({ dirty: true });
+      expect(await server.head()).toBe(initial);
+      await next.close();
+      next = await context.newPage();
+      await loadNext(next, server.origin);
+      expect(await flush()).toMatch(/fetch|network|load/i);
+      expect((await pending()).plain).toEqual(localPaper);
+      injected = true;
+    }
+
+    if (when === 'conflicting create') {
+      const result = await next.evaluate(async ({ claimed, differentCreate }) => {
+        let acknowledged = false;
+        try {
+          await ScoutWriter.writePinned({
+            target: { repo: 'example-owner/fixture-library', branch: 'main' }, signal: new AbortController().signal,
+            createOnly: { path: claimed, content: differentCreate }, message: 'Create fixture record',
+            checkOwnership() {}, acknowledge() { acknowledged = true; }, maxAttempts: 2,
+          }, fetch.bind(window));
+        } catch (error) {
+          return { error: String(error), acknowledged };
+        }
+        return { acknowledged };
+      }, { claimed, differentCreate: JSON.stringify(await encryptJson(key, notes(other, [mine]))) });
+      expect(result).toEqual({ error: expect.stringContaining('different file'), acknowledged: false });
+      expect(await server.head()).toBe(worker);
+      expect((await server.files(await server.head()))[claimed]).toBe(differentCreate);
+      expect((await pending()).record).toMatchObject({ dirty: true });
+    } else {
+      const result = await flush();
+      const requests = server.requests.slice(before).filter(r => r.client !== null);
+      const reads = requests.filter(r => r.path.startsWith('/contents/'));
+      const updates = requests.filter(r => r.path === refUpdate);
+      if (when === 'vault reset' || when === 'permission loss') {
+        expect(result).toMatch(when === 'vault reset' ? /vault changed/ : /lost fixture permission/);
+        expect(await server.head()).toBe(worker ?? initial);
+        expect((await pending()).record).toMatchObject({ dirty: true });
+        expect(updates.map(r => r.status)).toEqual([when === 'vault reset' ? 422 : 403]);
+      } else {
+        expect(result).toBe('saved');
+        const raced = when === 'before' || when === 'after' || when === '409';
+        expect(reads.map(r => [r.path, r.ref])).toEqual((raced ? [initial, worker] : [initial])
+          .flatMap(head => inputs.map(file => ['/contents/' + file, head])));
+        expect(updates.map(r => r.status)).toEqual(raced ? [when === '409' ? 409 : 422, 200] : [when === 'lost success' ? 0 : 200]);
+        expect(updates.every(r => r.body && typeof r.body === 'object' && 'force' in r.body && r.body.force === false)).toBe(true);
+        const commitAttempts = requests.filter(r => r.method === 'POST' && r.path === '/git/commits');
+        expect(commitAttempts.map(r => r.body)).toMatchObject((raced ? [initial, worker] : [initial]).map(head => ({ parents: [head] })));
+
+        const saved = await server.files(await server.head());
+        const plaintext = await decryptJson(key, JSON.parse(saved[paperPath] ?? ''));
+        expect(plaintext).toMatchObject({ entries: raced ? [mine, competingNote] : [mine], annos: [handwriting] });
+        expect(await decryptJson(key, JSON.parse(saved[indexPath] ?? ''))).toMatchObject(localIndex);
+        expect(await decryptJson(key, JSON.parse(saved[uploadPath] ?? ''))).toEqual({
+          ...oldUpload, state: { ...oldUpload.state, ...localUpload.state },
+        });
+        if (when === 'lost success') {
+          expect(await server.head()).toBe(worker);
+          expect(await pending()).toMatchObject({ record: { dirty: true, base: null }, plain: { entries: [mine, later] } });
+        } else {
+          expect((await pending()).record).toMatchObject({ dirty: false });
+        }
+      }
+    }
+    expect(await server.files(await server.head())).toMatchObject(protectedFiles);
+    server.expectEncryptedWrites(noteSecret, colorSecret, handSecret, uploadSecret);
+  } finally {
+    await context.close();
     await server.close();
   }
 });
