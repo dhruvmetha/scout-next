@@ -3,7 +3,10 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import stylelint from 'stylelint';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+
+// The first lint builds the TypeScript program; under a loaded machine that takes longer than the 5 s default.
+vi.setConfig({ testTimeout: 30_000 });
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const fixtures = resolve(root, 'tests/rules/fixtures');
