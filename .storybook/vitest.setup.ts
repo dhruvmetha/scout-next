@@ -1,5 +1,5 @@
-import { afterEach, beforeAll, beforeEach, expect } from 'vitest';
-import { commands, page } from 'vitest/browser';
+import { afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
+import { commands, page, server } from 'vitest/browser';
 
 declare module 'vitest' {
   interface TaskMeta {
@@ -7,16 +7,31 @@ declare module 'vitest' {
   }
 }
 
+declare global {
+  var checkWebKitInput: ((touch: boolean) => void) | undefined;
+}
+
 beforeAll(async () => {
   expect(['localhost', '127.0.0.1', '[::1]']).toContain(location.hostname);
   await commands.blockOffOriginRequests();
 });
 
-beforeEach(() => commands.resetStoryMotion());
+beforeEach(async ({ expect, skip }) => {
+  if (server.browser === 'webkit') {
+    vi.stubGlobal('checkWebKitInput', (touch: boolean) => {
+      if ((server.config.name === 'webkit-touch') !== touch) skip();
+      const query = touch ? '(pointer: coarse) and (hover: none)' : '(pointer: fine) and (hover: hover)';
+      expect(matchMedia(query).matches, query).toBe(true);
+    });
+  } else {
+    await commands.setStoryTouch(false);
+  }
+  await commands.resetStoryMotion();
+});
 
 afterEach(async ({ task, expect }) => {
   const { storyId } = task.meta;
-  if (task.result?.state === 'fail' || !storyId) return;
+  if (task.result?.state !== 'pass' || !storyId) return;
 
   await document.fonts.ready;
   await Promise.all(Array.from(document.images, async (image) => {

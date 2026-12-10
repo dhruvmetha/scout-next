@@ -205,13 +205,16 @@ export const DismissedDraft: Story = {
 
 export const AllVenues: Story = {
   play: async ({ canvasElement, userEvent }) => {
-    const panel = await filters(canvasElement);
-    const venue = within(panel.getByRole('group', { name: 'Venue' }));
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Filters' });
+    const venue = within(within(dialog).getByRole('group', { name: 'Venue' }));
     await expect(venue.getAllByRole('checkbox')).toHaveLength(6);
     await userEvent.click(venue.getByRole('button', { name: 'Show all 7 venues' }));
     await expect(venue.getAllByRole('checkbox')).toHaveLength(7);
     await expect(venue.getByRole('checkbox', { name: /Kite Symposium/ })).toBeVisible();
     await expect(venue.getByRole('searchbox', { name: 'Search venues' })).toHaveFocus();
+    await canvasElement.ownerDocument.fonts.ready;
+    // Keep the expanded choices and footer in view after the browser scrolls to the search box.
+    dialog.scrollTop = dialog.scrollHeight - dialog.clientHeight - Number.parseFloat(getComputedStyle(dialog).paddingBlockEnd);
   },
 };
 

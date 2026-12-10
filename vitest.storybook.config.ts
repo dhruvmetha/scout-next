@@ -29,7 +29,8 @@ export default defineConfig({
       provider: playwright(),
       instances: [
         { browser: 'chromium' },
-        { browser: 'webkit', provider: playwright({ contextOptions: { hasTouch: true } }) },
+        { browser: 'webkit' },
+        { browser: 'webkit', name: 'webkit-touch', provider: playwright({ contextOptions: { hasTouch: true } }) },
       ],
       commands: {
         async blockOffOriginRequests({ context, page }) {

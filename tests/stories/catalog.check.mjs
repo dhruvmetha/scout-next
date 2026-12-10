@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const references = 'tests/stories/__screenshots__';
 const browsers = ['chromium', 'webkit'];
-const components = [
-  'Stack', 'Cluster', 'Grid', 'Split', 'FocusRing', 'Button', 'IconButton', 'TextField', 'Chip',
-  'AnchoredMenu', 'Sheet', 'Disclosure', 'UndoToast', 'LoadingState', 'EmptyState', 'ErrorState',
-  'SortMenu', 'InterestPicker', 'FiltersPanel', 'SavePicker', 'DirectoryRow', 'PaperSection',
-  'ViewSwitch', 'SplitView', 'ActionRow', 'PaperMedia', 'PaperPost',
-];
 
 test('every public component and indexed story has screenshot coverage', () => {
   const { entries } = JSON.parse(readFileSync('node_modules/.cache/scout-storybook/index.json', 'utf8'));
@@ -26,7 +20,9 @@ test('every public component and indexed story has screenshot coverage', () => {
   const images = new Set(files.filter((path) => path.endsWith('.png')));
   const failures = [];
 
-  for (const name of components) {
+  const components = globSync('src/ui/*.tsx').flatMap((path) =>
+    Array.from(readFileSync(path, 'utf8').matchAll(/^export\s+function\s+([A-Z][\w$]*)/gm), ([, name]) => name));
+  for (const name of ['FocusRing', ...components]) {
     if (!paths.has(`./tests/stories/${name}.stories.tsx`)) {
       failures.push(`Missing story for ${name}`);
     }

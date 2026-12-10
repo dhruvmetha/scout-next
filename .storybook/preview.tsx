@@ -21,29 +21,30 @@ export default definePreview({
     },
   },
   beforeEach: async ({ canvasElement, globals, parameters }) => {
+    const touch = parameters.touch === true;
+    if (import.meta.env.MODE === 'test') globalThis.checkWebKitInput?.(touch);
     const root = canvasElement.ownerDocument.documentElement;
     const fontSize = root.style.fontSize;
     const theme: unknown = globals.theme;
     root.dataset.theme = theme === 'light' || theme === 'system' ? theme : 'dark';
-    let restoreTouch: (() => void | Promise<void>) | undefined;
-    if (parameters.touch === true && !matchMedia('(pointer: coarse) and (hover: none)').matches) {
+    let restoreTouch: (() => void) | undefined;
+    if (touch && !matchMedia('(pointer: coarse) and (hover: none)').matches) {
       if (import.meta.env.MODE === 'test') {
         const { commands } = await import('vitest/browser');
         await commands.setStoryTouch(true);
-        restoreTouch = () => commands.setStoryTouch(false);
       } else {
         // Storybook's viewport control changes dimensions without emulating touch.
         const match = window.matchMedia.bind(window);
-        const touch = spyOn(window, 'matchMedia').mockImplementation((query) =>
+        const touchMedia = spyOn(window, 'matchMedia').mockImplementation((query) =>
           match(query.replace('(pointer: coarse) and (hover: none) and ', '')),
         );
-        restoreTouch = () => { touch.mockRestore(); };
+        restoreTouch = () => { touchMedia.mockRestore(); };
       }
     }
-    return async () => {
+    return () => {
       delete root.dataset.theme;
       root.style.fontSize = fontSize;
-      await restoreTouch?.();
+      restoreTouch?.();
     };
   },
 });
