@@ -97,6 +97,36 @@ test('blob SHA names the exact immutable binary bytes', async () => {
   expect(await sha(created)).toBe(hash);
 });
 
+test('Classic Daily can post a UTF-8 blob', async () => {
+  const git = fixtureGit({});
+  const response = await request(git, '/git/blobs', 'POST', { content: 'Café ☕\n', encoding: 'utf-8' });
+  expect(response.status).toBe(201);
+  const hash = await sha(response);
+  expect(hash).toBe('efab116f6b3f500e3f0535b4d9a36e22380907e7');
+  await expect((await request(git, '/git/blobs/' + hash)).json())
+    .resolves.toMatchObject({ size: 10, encoding: 'base64', content: 'Q2Fmw6kg4piVCg==' });
+});
+
+test('Classic Contents updates a file only with its current blob SHA', async () => {
+  const git = fixtureGit({ 'papers_state.csv': 'first', 'worker.txt': 'keep' });
+  const path = '/contents/papers_state.csv';
+  const initial = await head(git);
+  const update = { message: 'Update papers_state.csv from dashboard', branch: 'main',
+    content: 'c2Vjb25k', sha: 'fe4f02ad058b43f6ed467fdf65b935107529564b' };
+  const saved = await request(git, path, 'PUT', update);
+  expect(saved.status).toBe(200);
+  const tip = await head(git);
+  expect(tip).not.toBe(initial);
+  await expect(saved.json()).resolves.toMatchObject({
+    content: { path: 'papers_state.csv', sha: '2147e418895119ab132ef3a44c8b16a4a6ce1b77' },
+    commit: { sha: tip, parents: [{ sha: initial }] },
+  });
+  expect((await request(git, path, 'PUT', { ...update, content: 'c3RhbGU=' })).status).toBe(409);
+  expect(await head(git)).toBe(tip);
+  await expect((await request(git, path + '?ref=' + tip)).json()).resolves.toMatchObject({ content: update.content });
+  await expect((await request(git, '/contents/worker.txt?ref=' + tip)).json()).resolves.toMatchObject({ content: 'a2VlcA==' });
+});
+
 test('Contents creates a file once and acknowledges its exact bytes', async () => {
   const git = fixtureGit({});
   const path = '/contents/requests/new.json';

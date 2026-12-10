@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { readStorage, writeStorage } from '../../src/platform/storage';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { type GitHubRequest } from '../../src/data/github';
-import { openFixtureLibrary } from '../../src/data/library';
+import { openFixtureLibrary, openInspection } from '../../src/data/library';
 import { type CapturedPaperEdit } from '../../src/data/paper-actions';
 import { createPaperAutosave } from '../../src/data/paper-autosave';
 import { writePinned } from '../../src/data/pinned-write';
@@ -145,6 +145,30 @@ test('restores the pending list edit under the new signal and keeps the worker-a
   expect((await session.readAt(head, 'reading_lists.json'))?.text).toContain('"new-list"');
   expect((await session.readAt(head, 'papers_database.csv'))?.text).toContain('two,Second paper');
   expect(readStorage('local', key)).toBeNull();
+});
+
+test('switching to inspection cancels the scheduled retry of a restored edit and retains its backup', async () => {
+  const git = history();
+  const first = setup(git);
+  first.autosave.enqueue(first.edit);
+  const backup = values.get('sx-preview-' + key);
+  expect(backup).toBeDefined();
+
+  const send = vi.fn<GitHubRequest>(git).mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const restored = setup(send);
+  expect(restored.autosave.getState()).toMatchObject({ status: 'pending', restored: true });
+  await restored.autosave.save();
+  expect(restored.autosave.getState().status).toBe('retry');
+  expect(vi.getTimerCount()).toBe(1);
+
+  const inspectionReads = vi.fn<GitHubRequest>(git);
+  send.mockClear();
+  const inspection = openInspection('synthetic-inspection-token', name => 'sx-preview-' + name, inspectionReads);
+  await inspection.head();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(send).not.toHaveBeenCalled();
+  expect(inspectionReads.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET']);
+  expect(values.get('sx-preview-' + key)).toBe(backup);
 });
 
 test('stores only captured owner edit fields in preview storage', () => {

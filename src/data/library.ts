@@ -47,10 +47,32 @@ export function openFixtureLibrary(transport?: GitHubRequest) {
   const target = { repo: 'example-owner/fixture-library', branch };
   const { handle, run } = openSession();
   const { signal } = handle;
+  const location = globalThis.location;
+  const fixtureOrigin = typeof location !== 'undefined' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
+    ? location.origin : undefined;
   let seed: Promise<GitHubRequest> | undefined;
   const send: GitHubRequest = transport ?? (async (url, init) => {
-    seed ??= fetch(`${import.meta.env.BASE_URL}fixtures/library.json`, { signal }).then(async response => {
+    seed ??= fetch(`${import.meta.env.BASE_URL}fixtures/library.json`, {
+      signal, ...(fixtureOrigin && { credentials: 'omit', redirect: 'error' }),
+    }).then(async response => {
       if (!response.ok) throw new Error('Could not load the fixture library');
+      if (fixtureOrigin && response.headers.get('x-scout-fixture-git') === '1') {
+        const repo = '/repos/' + target.repo;
+        return async (url: string, init?: RequestInit) => {
+          const requested = new URL(url);
+          if (requested.origin !== 'https://api.github.com' ||
+            (requested.pathname !== repo && !requested.pathname.startsWith(repo + '/'))) {
+            throw new Error('Unexpected fixture repository');
+          }
+          const headers = new Headers(init?.headers);
+          headers.delete('Authorization');
+          const reply = await fetch(`${fixtureOrigin}/__test__/git${requested.pathname}${requested.search}`, {
+            ...init, headers, cache: 'no-store', credentials: 'omit', redirect: 'error',
+          });
+          // The reader checks that responses come from its virtual GitHub endpoint.
+          return new Response(reply.body, { status: reply.status, headers: reply.headers });
+        };
+      }
       const files: unknown = await response.json();
       const entries = isRecord(files) ? Object.entries(files) : null;
       if (!entries?.every((entry): entry is [string, string] => typeof entry[1] === 'string')) {

@@ -104,24 +104,31 @@ export function fixtureGit(files: Readonly<Record<string, string | Uint8Array>>)
 
     const body: unknown = await request.json().catch(() => null);
     if (!isRecord(body)) return invalid('Expected a JSON object');
-    if ((request.method === 'POST' && route === '/git/blobs') || (request.method === 'PUT' && path)) {
-      if (typeof body.content !== 'string' || (request.method === 'POST' && body.encoding !== 'base64')) return invalid('Invalid blob');
+    const postBlob = request.method === 'POST' && route === '/git/blobs';
+    if (postBlob || (request.method === 'PUT' && path)) {
+      const encoding = postBlob ? body.encoding : 'base64';
+      if (typeof body.content !== 'string' || (encoding !== 'base64' && encoding !== 'utf-8')) return invalid('Invalid blob');
       let bytes;
       try {
-        bytes = Uint8Array.from(atob(body.content), (character) => character.charCodeAt(0));
+        bytes = encoding === 'utf-8' ? encode.encode(body.content)
+          : Uint8Array.from(atob(body.content), (character) => character.charCodeAt(0));
       } catch {
         return invalid('Invalid base64 blob');
       }
       const sha = await blob(bytes);
-      if (request.method === 'POST') return Response.json({ sha }, { status: 201 });
+      if (postBlob) return Response.json({ sha }, { status: 201 });
       const paths = trees.get(tip.tree.sha);
-      if (!path || body.branch !== 'main' || 'sha' in body || typeof body.message !== 'string' || !paths || paths.has(path)) {
-        return invalid('Contents file already exists or create is invalid');
+      if (!path || body.branch !== 'main' || typeof body.message !== 'string' || !paths ||
+        ('sha' in body && typeof body.sha !== 'string')) return invalid('Invalid Contents write');
+      const current = paths.get(path);
+      if (body.sha !== current) {
+        return body.sha === undefined ? invalid('Contents file already exists')
+          : Response.json({ message: 'Contents blob SHA does not match' }, { status: 409 });
       }
       const next = commit(tree(new Map(paths).set(path, sha)), body.message, tip.sha);
       commits.set(next.sha, next);
       tip = next;
-      return Response.json({ content: info(path, sha), commit: next }, { status: 201 });
+      return Response.json({ content: info(path, sha), commit: next }, { status: current ? 200 : 201 });
     }
     if (request.method === 'POST' && route === '/git/trees') {
       const base = typeof body.base_tree === 'string' && trees.get(body.base_tree);

@@ -3,13 +3,19 @@ import seed from '../../public/fixtures/library.json';
 import { loadCatalog } from '../../src/data/catalog';
 import { fixtureGit } from '../../src/data/fixture-git';
 import * as workerFiles from '../../src/data/formats/worker-files';
+import { githubReader } from '../../src/data/github';
 import { openFixtureLibrary } from '../../src/data/library';
+import { createPaperActions, writePaperEdit, type CapturedPaperEdit } from '../../src/data/paper-actions';
 
+const papersPath = 'papers_database.csv';
 const statePath = 'papers_state.csv';
 const peoplePath = 'people_database.csv';
 const listPath = 'reading_lists.json';
 const tastePath = 'taste.json';
 const base = 'https://api.github.com/repos/example-owner/fixture-library';
+const relay = '/__test__/git';
+const relayRepo = relay + new URL(base).pathname;
+const marker = { 'x-scout-fixture-git': '1' };
 const now = '2001-02-03T00:00:00Z';
 const files = {
   ...seed,
@@ -28,6 +34,102 @@ it('opens the public seed from the build base in process', async () => {
   const catalog = await loadCatalog(library);
   expect(catalog.papers.length).toBeGreaterThan(0);
   expect(fetchSeed.mock.calls).toEqual([[`${import.meta.env.BASE_URL}fixtures/library.json`, { signal: library.signal }]]);
+});
+
+it.each(['before', 'after'] as const)('refreshes and saves on the same history with a worker commit %s the merge read', async when => {
+  const origin = 'http://127.0.0.1:4173';
+  const git = fixtureGit(seed);
+  const classicRepo = 'synthetic/private-papers';
+  const classic = githubReader(git, classicRepo, 'main', new AbortController().signal);
+  async function appendPaper(row: string) {
+    const file = await classic.readAt(await classic.head(), papersPath);
+    if (!file?.text) throw new Error('Missing fixture papers');
+    const response = await git(`https://api.github.com/repos/${classicRepo}/contents/${papersPath}`, {
+      method: 'PUT', body: JSON.stringify({ branch: 'main', sha: file.sha, message: 'Worker adds a paper', content: btoa(file.text + row) }),
+    });
+    expect(response.status).toBe(200);
+    return classic.head();
+  }
+
+  const race: { before?: string; after?: string } = {};
+  let injections = 0;
+  const refUpdates: number[] = [];
+  vi.stubGlobal('location', new URL(origin));
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const request = new URL(url, origin);
+    if (request.pathname.endsWith('/fixtures/library.json')) return Response.json(seed, { headers: marker });
+    expect(request.origin).toBe(origin);
+    expect(request.pathname === relayRepo || request.pathname.startsWith(relayRepo + '/')).toBe(true);
+    const target = 'https://api.github.com' + request.pathname.slice(relay.length) + request.search;
+    if (request.pathname.endsWith('/contents/' + papersPath) && request.searchParams.get('ref') === race.before) {
+      injections++;
+      const observed = when === 'after' ? await git(target, init) : undefined;
+      race.after = await appendPaper('last-paper,Last paper,,,,,,,\n');
+      return observed ?? git(target, init);
+    }
+    const response = await git(target, init);
+    if (init?.method === 'PATCH') refUpdates.push(response.status);
+    return response;
+  });
+
+  const session = openFixtureLibrary();
+  const initial = await loadCatalog(session);
+  expect(initial.papers.map(paper => paper.id)).toEqual(['garden-signals']);
+  const worker = await appendPaper('worker-paper,Worker paper,,,,,,,\n');
+  const refreshed = await loadCatalog(session);
+  expect(refreshed.head).toBe(worker);
+  expect(refreshed.papers.map(paper => paper.id)).toEqual(['garden-signals', 'worker-paper']);
+
+  const paper = refreshed.papers[0];
+  if (!paper) throw new Error('Missing paper for the read action');
+  const pending: CapturedPaperEdit[] = [];
+  const canonicalInterest = (name: string) => name;
+  const actions = createPaperActions(session, edit => { pending.push(edit); }, canonicalInterest);
+  const view = { ...refreshed, paper, scope: {} };
+  actions.begin(view, { kind: 'read' })?.commit(view);
+  const edit = pending[0];
+  if (!edit) throw new Error('Missing read action');
+  race.before = refreshed.head;
+  await writePaperEdit(session, edit, canonicalInterest);
+
+  expect(injections).toBe(1);
+  expect(refUpdates).toEqual([422, 200]);
+  const tip = await classic.head();
+  expect(tip).toBe(await session.head());
+  const commit = await git(`https://api.github.com/repos/${classicRepo}/git/commits/${tip}`);
+  await expect(commit.json()).resolves.toMatchObject({ parents: [{ sha: race.after }] });
+  expect((await classic.readAt(tip, statePath))?.text).toMatch(/^garden-signals,true,/m);
+  expect((await classic.readAt(tip, papersPath))?.text).toContain('last-paper,Last paper');
+});
+
+it('keeps writes in process when a non-loopback seed forges the relay marker', async () => {
+  const fetchSeed = vi.fn(() => Promise.resolve(Response.json(seed, { headers: marker })));
+  vi.stubGlobal('location', new URL('https://localhost.scout.example.invalid'));
+  vi.stubGlobal('fetch', fetchSeed);
+  const session = openFixtureLibrary();
+  const result = await session.request(base + '/contents/local.txt', {
+    method: 'PUT', body: JSON.stringify({ branch: 'main', message: 'Create local fixture', content: 'e30=' }),
+  });
+  expect(result.status).toBe(201);
+  expect(fetchSeed).toHaveBeenCalledTimes(1);
+});
+
+it('fetches the fixed loopback relay with credentials omitted and redirects refused', async () => {
+  const origin = 'http://127.0.0.1:4173';
+  const ref = '/git/ref/heads/main';
+  const send = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json(seed, { headers: marker }))
+    .mockRejectedValueOnce(new TypeError('Redirect refused'));
+  vi.stubGlobal('location', new URL(origin));
+  vi.stubGlobal('fetch', send);
+  const session = openFixtureLibrary();
+  await expect(session.request(base + ref, {
+    credentials: 'include', redirect: 'follow', headers: { Authorization: 'Bearer synthetic-token' },
+  })).rejects.toThrow('Redirect refused');
+  expect(send).toHaveBeenNthCalledWith(2, `${origin}${relayRepo}${ref}`, expect.objectContaining({
+    credentials: 'omit', redirect: 'error',
+  }));
+  expect(new Headers(send.mock.calls[1]?.[1]?.headers).get('authorization')).toBeNull();
 });
 
 it('reads the complete catalog at one head even after the fixture branch advances', async () => {

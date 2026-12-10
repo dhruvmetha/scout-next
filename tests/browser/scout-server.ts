@@ -12,6 +12,7 @@ import { isRecord } from '../../src/data/json';
 
 const classicPath = '/scholar-dashboard/';
 const nextPath = '/scout-next/';
+const gitRelay = '/__test__/git/repos/';
 export const fixtureApi = 'https://api.github.com/repos/synthetic/private-papers';
 const nextFixtureApi = 'https://api.github.com/repos/example-owner/fixture-library';
 const papaURL = 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js';
@@ -74,7 +75,9 @@ type GitRequest = { client: Page | null; path: string; method: string; ref: stri
 
 type Fault = (request: Omit<GitRequest, 'status'>, apply: () => Promise<Response>) => Promise<Response>;
 
-export async function scoutServer(context: BrowserContext, files: Record<string, string | Uint8Array>) {
+export async function scoutServer(
+  context: BrowserContext, files: Record<string, string | Uint8Array>, { sharedHistory = false }: { sharedHistory?: boolean } = {},
+) {
   const classicRoot = process.env.CLASSIC_ROOT;
   const papaPath = process.env.CLASSIC_PAPA;
   if (!classicRoot) throw new Error('Set CLASSIC_ROOT to the frozen r49 Classic checkout');
@@ -123,6 +126,7 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
   assets.set('/__test__/papa.js', { body: papa, type: 'text/javascript' });
   const seed = Object.fromEntries(Object.entries(files).filter(([, value]) => typeof value === 'string'));
   const builds = new Map<string, ScoutBuild>([[nextPath, { identity: 'preview', dir: '.tmp/w45-preview' }]]);
+  const relayClients: Page[] = [];
   let fault: Fault | undefined;
   let offline = false;
   const api = (path: string) => fixtureApi + path;
@@ -132,8 +136,8 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
       if (offline) { res.destroy(); return; }
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       const { pathname: path } = url;
-      if (path.startsWith('/__test__/git/repos/')) {
-        const target = 'https://api.github.com' + path.slice('/__test__/git'.length) + url.search;
+      if (path.startsWith(gitRelay)) {
+        const target = 'https://api.github.com/repos/' + path.slice(gitRelay.length) + url.search;
         if (![fixtureApi, nextFixtureApi].some(api => target === api || target.startsWith(api + '/'))) {
           res.writeHead(404).end();
           return;
@@ -145,10 +149,12 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
           chunks.push(chunk);
         }
         const body = Buffer.concat(chunks);
+        const client = req.headers['x-scout-fixture-page'];
         const response = await server.request(new Request(target, {
           method, headers: req.headers.accept ? { accept: req.headers.accept } : {},
           ...(body.length && { body: new Uint8Array(body) }),
-        }));
+        }), typeof client === 'string' ? relayClients[Number(client)] : null).catch(() => null);
+        if (!response) { res.destroy(); return; }
         res.writeHead(response.status, Object.fromEntries(response.headers));
         res.end(Buffer.from(await response.arrayBuffer()));
         return;
@@ -162,8 +168,9 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
         if (name === 'test-modules.js' && selected.bootstrap !== undefined) {
           return res.writeHead(200, { 'content-type': 'text/javascript' }).end(selected.bootstrap);
         }
-        if (name === 'fixtures/library.json' && Object.keys(seed).length) {
-          return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(seed));
+        if (name === 'fixtures/library.json') {
+          if (sharedHistory) res.setHeader('x-scout-fixture-git', '1');
+          if (Object.keys(seed).length) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(seed));
         }
         const dir = await realpath(selected.dir);
         const extension = extname(name);
@@ -288,6 +295,15 @@ export async function scoutServer(context: BrowserContext, files: Record<string,
     },
   };
 
+  await context.route(url => url.origin === origin && url.pathname.startsWith(gitRelay), async route => {
+    const request = route.request();
+    if (request.serviceWorker()) return route.abort();
+    const page = request.frame().page();
+    let index = relayClients.indexOf(page);
+    if (index === -1) index = relayClients.push(page) - 1;
+    // The HTTP handler needs the originating page to run its fault hook.
+    return route.continue({ headers: { ...await request.allHeaders(), 'x-scout-fixture-page': String(index) } });
+  });
   await context.route(url => url.origin !== origin, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
