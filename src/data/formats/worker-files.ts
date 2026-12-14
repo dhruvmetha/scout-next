@@ -1,5 +1,6 @@
 import { hex } from '../git-blob';
 import { isRecord, parseStrictJson } from '../json';
+import { encodeBase64 } from '../vault';
 
 export function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return isRecord(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -24,8 +25,12 @@ export function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+export function isWorkerPaperId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,199}$/.test(value);
+}
+
 export function isLibraryId(value: unknown): value is string {
-  return typeof value === 'string' && /^(?!up-)[a-z0-9][a-z0-9-]{0,199}$/.test(value);
+  return isWorkerPaperId(value) && !value.startsWith('up-');
 }
 
 export function isSha256(value: unknown): value is string {
@@ -33,7 +38,7 @@ export function isSha256(value: unknown): value is string {
 }
 
 const encoder = new TextEncoder();
-export async function sha256(value: Uint8Array<ArrayBuffer> | string) {
+export async function sha256(value: BufferSource | string) {
   const hash = await crypto.subtle.digest('SHA-256', typeof value === 'string' ? encoder.encode(value) : value);
   return hex(new Uint8Array(hash));
 }
@@ -170,11 +175,7 @@ export async function readTaste(bytes: Uint8Array, inputs: {
 }
 
 export function encodeBase64Url(bytes: Uint8Array) {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return encodeBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
 export function decodeBase64Url(value: unknown, min: number, max = min) {
@@ -186,7 +187,7 @@ export function decodeBase64Url(value: unknown, min: number, max = min) {
   return bytes;
 }
 
-export function importP256(point: Uint8Array<ArrayBuffer>) {
+function importP256(point: Uint8Array<ArrayBuffer>) {
   return crypto.subtle.importKey('raw', point, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
 }
 

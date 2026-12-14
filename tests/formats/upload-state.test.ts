@@ -69,6 +69,13 @@ test('rejects upload questions whose source coverage is inconsistent', () => {
     .toThrow('The brief file is malformed: coverage');
 });
 
+test('keeps extra fields on stored Similar rows', () => {
+  const paper = { paper_id: 1, title: 'Fold', venue: '', year: '', url: null,
+    closeness: 'Close', in_library: false, library_row_id: null, extra: 'keep' };
+  const value = { ...record, state: { similar: { state: 'done', papers: [paper] } } };
+  expect(validateUploadState(filename, value)).toEqual(value);
+});
+
 test('joins independent review clocks and uses the JSON tie for each field', () => {
   const left = { folderId: 'folder-example', folderAt: second, done: true, doneAt: first, read: false, readAt: second };
   const right = { folderId: null, folderAt: first, done: false, doneAt: second, read: true, readAt: second, toRead: true };

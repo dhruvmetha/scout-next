@@ -1,5 +1,4 @@
 import { canonicalJson } from '../canonical-json';
-import { hex } from '../git-blob';
 import type { GitHubRequest } from '../github';
 import { DuplicateJsonKeyError, isRecord, parseStrictJson } from '../json';
 import { definitionFor } from '../list-metadata';
@@ -10,7 +9,7 @@ import {
 import { writePinned, type PinnedOperation } from '../pinned-write';
 import { readingListsPath, readListDefinitions, resolveListName } from './lists';
 import { readPaperPair, mergePaperEdits } from './papers';
-import { hasKeys, isLibraryId, isSha256, isStamp } from './worker-files';
+import { hasKeys, isLibraryId, isSha256, isStamp, sha256 } from './worker-files';
 
 const dailyFields = ['is_read', 'is_passed'] as const;
 type Field = (typeof dailyFields)[number];
@@ -117,9 +116,7 @@ export async function readDailyCurrent(text: string) {
       }) };
     }),
   };
-  const bytes = encoder.encode(canonicalJson(current));
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  if (hex(new Uint8Array(digest)) !== generation) throw new Error('Invalid Daily generation');
+  if (await sha256(canonicalJson(current)) !== generation) throw new Error('Invalid Daily generation');
   return { ...current, generation };
 }
 

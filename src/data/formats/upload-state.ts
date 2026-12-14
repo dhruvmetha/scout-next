@@ -1,5 +1,6 @@
 import { isRecord } from '../json';
 import { briefFileOK } from './brief-files';
+import { readSimilarPapers } from './request-files';
 
 type JsonObject = Record<string, unknown>;
 
@@ -62,7 +63,7 @@ function validListEntry(name: string, entry: unknown): entry is UploadListEntry 
     && (entry.listId === undefined || (typeof entry.listId === 'string' && !!entry.listId && entry.listId.length <= 1000));
 }
 
-export function validateUploadReview(value: unknown): UploadReview {
+function validateUploadReview(value: unknown): UploadReview {
   if (!isRecord(value) || reviewFields.some(([field, stamp, fallback]) => {
     const entry = value[field];
     if (value[stamp] !== undefined && typeof value[stamp] !== 'string') return true;
@@ -92,7 +93,7 @@ export function validateUploadState(name: string, value: unknown): UploadState {
           return typeof text !== 'string' || text.length > limit || (field !== 'abstract' && !text.trim());
         })) throw new Error('Invalid upload brief');
         break;
-      case 'similar': {
+      case 'similar':
         if (!['waiting', 'done', 'failed'].some(status => status === feature.state)
           || !Number.isSafeInteger(feature.attempts ?? 0) || (feature.at !== undefined && typeof feature.at !== 'string')
           || (feature.request_id !== undefined && typeof feature.request_id !== 'string')
@@ -100,36 +101,8 @@ export function validateUploadState(name: string, value: unknown): UploadState {
           || (feature.key_reloaded !== undefined && typeof feature.key_reloaded !== 'boolean')) {
           throw new Error('Invalid upload Similar state');
         }
-        if (feature.papers === undefined) break;
-        if (!Array.isArray(feature.papers) || feature.papers.length > 20) throw new Error('Invalid Similar papers');
-        const seen = new Set<number>();
-        const papers: unknown[] = feature.papers;
-        for (const paper of papers) {
-          if (!isRecord(paper) || typeof paper.paper_id !== 'number' || !Number.isSafeInteger(paper.paper_id)
-            || paper.paper_id < 1 || seen.has(paper.paper_id) || typeof paper.in_library !== 'boolean'
-            || !['Very close', 'Close', 'Related'].some(label => label === paper.closeness)
-            || typeof paper.title !== 'string' || !paper.title.trim() || paper.title.length > 1000
-            || typeof paper.venue !== 'string' || paper.venue.length > 200
-            || typeof paper.year !== 'string' || paper.year.length > 20
-            || (paper.library_row_id === null ? paper.in_library : typeof paper.library_row_id !== 'string'
-              || !/^[a-z0-9][a-z0-9-]{0,199}$/.test(paper.library_row_id) || paper.library_row_id.startsWith('up-'))) {
-            throw new Error('Invalid Similar paper');
-          }
-          if (paper.url !== null) {
-            if (typeof paper.url !== 'string' || paper.url.length > 2048) throw new Error('Invalid Similar paper URL');
-            const url = new URL(paper.url);
-            const path = decodeURIComponent(url.pathname);
-            if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash
-              || !(url.hostname === 'arxiv.org' && /^\/abs\/(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Za-z]{2})?\/\d{7})(?:v\d+)?$/.test(path)
-                || url.hostname === 'doi.org' && /^\/10\.\d{4,9}\/\S+$/.test(path)
-                  && Array.from(path).every(char => char.charCodeAt(0) >= 32))) {
-              throw new Error('Invalid Similar paper URL');
-            }
-          }
-          seen.add(paper.paper_id);
-        }
+        if (feature.papers !== undefined) readSimilarPapers(feature.papers);
         break;
-      }
       case 'lists':
         if (Object.entries(feature).some(([list, entry]) => !validListEntry(list, entry))) {
           throw new Error('Invalid upload lists');
@@ -137,7 +110,7 @@ export function validateUploadState(name: string, value: unknown): UploadState {
         break;
       case 'questions':
         if (feature.v !== 1 || !date(feature.at)) throw new Error('Invalid upload questions');
-        briefFileOK(feature.data, upload);
+        briefFileOK(feature.data, upload, true);
         break;
     }
     state[key] = feature;

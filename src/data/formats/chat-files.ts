@@ -1,7 +1,7 @@
 import { canonicalJson } from '../canonical-json';
-import { hex } from '../git-blob';
 import { isRecord } from '../json';
 import { decryptJson, encryptJson } from '../vault';
+import { sha256 } from './worker-files';
 
 type ChatIdentity = { target: string; vaultId: string; paper: string };
 type Selection = { chatId: string; anchor: string | null; clock: number; device: string };
@@ -182,9 +182,8 @@ export function canAcknowledgeChatOutbox(current: unknown, publishedRevision: nu
     isRecord(current) && isClock(current.revision) && current.revision === publishedRevision;
 }
 
-async function chatHash(value: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(canonicalJson(value)));
-  return hex(new Uint8Array(digest));
+function chatHash(value: unknown): Promise<string> {
+  return sha256(canonicalJson(value));
 }
 
 function validateRuntimeRow(row: unknown, identity: ChatIdentity, chatId: string): asserts row is Record<string, unknown> {

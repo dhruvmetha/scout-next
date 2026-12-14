@@ -45,16 +45,9 @@ function terminal(status: Status) {
 }
 
 function statusFrom(id: string, bytes: Uint8Array): Status {
-  const status: ReturnType<typeof readRequestStatus> & { added?: unknown; existing?: unknown } =
+  const { state, reason, at, next_at, added = [], existing = [] } =
     readRequestStatus(`requests/${id}.status.json`, bytes, { id, kind: 'add' });
-  const { state, reason, at, next_at, added, existing } = status;
-  return {
-    state, reason, at, next_at,
-    added: Array.isArray(added) ? added.flatMap((row: unknown) =>
-      isRecord(row) && typeof row.id === 'string' && typeof row.title === 'string'
-        ? [{ id: row.id, title: row.title }] : []) : [],
-    existing: Array.isArray(existing) ? existing.filter((id: unknown): id is string => typeof id === 'string') : [],
-  };
+  return { state, reason, at, next_at, added, existing };
 }
 
 export function addRequestReadOptions(path: string, id: string) {

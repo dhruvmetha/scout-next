@@ -1,6 +1,6 @@
 import { isRecord } from '../json';
 import {
-  decodeBase64Url, encodeBase64Url, hasKeys, importP256, isCount, isLibraryId, isStamp, readObject,
+  decodeBase64Url, encodeBase64Url, hasKeys, isCount, isLibraryId, isStamp, isWorkerPaperId, readObject,
   type readSealingKey,
 } from './worker-files';
 
@@ -8,7 +8,6 @@ const encoder = new TextEncoder();
 const addInputCap = 2000;
 const similarCap = 40 * 1024;
 const similarPlaintextCap = 28000;
-const stopCap = 512;
 const controls = /\p{Cc}/gu;
 const states = ['waiting', 'working', 'retrying', 'done', 'stopped', 'failed'];
 const ordinaryReasons = [
@@ -52,44 +51,6 @@ export function encodeStopRequest(id: string, at: string) {
   return encoder.encode(JSON.stringify({ schema: 1, id, at }));
 }
 
-export async function readRequest(path: string, bytes: Uint8Array) {
-  const doc = readObject(bytes, similarCap, true);
-  const { schema, id, at, kind } = doc;
-  if (schema !== 1 || !isRequestId(id) || !isStamp(at) || path !== `requests/${id}.json`) {
-    throw new Error('Invalid request identity');
-  }
-  const common = ['schema', 'id', 'kind', 'at'];
-  if (kind === 'similar') {
-    const { key_id, public_key, nonce, ciphertext } = doc;
-    if (!hasKeys(doc, [...common, 'key_id', 'public_key', 'nonce', 'ciphertext']) || !isRequestId(key_id)
-      || typeof public_key !== 'string' || typeof nonce !== 'string' || typeof ciphertext !== 'string') {
-      throw new Error('Invalid Similar request');
-    }
-    await importP256(decodeBase64Url(public_key, 65));
-    decodeBase64Url(nonce, 12);
-    decodeBase64Url(ciphertext, 16, similarPlaintextCap + 16);
-    return { schema, id, at, kind, key_id, public_key, nonce, ciphertext } as const;
-  }
-  if (bytes.length <= 8192) {
-    if (kind === 'add' && hasKeys(doc, [...common, 'input', 'star']) && validAddInput(doc.input) && typeof doc.star === 'boolean') {
-      return { schema, id, at, kind, input: doc.input, star: doc.star } as const;
-    }
-    if (kind === 'brief' && hasKeys(doc, [...common, 'paper']) && isLibraryId(doc.paper)) {
-      return { schema, id, at, kind, paper: doc.paper } as const;
-    }
-  }
-  throw new Error('Invalid request');
-}
-
-export function readStopRequest(path: string, bytes: Uint8Array) {
-  const doc = readObject(bytes, stopCap, true);
-  if (!hasKeys(doc, ['schema', 'id', 'at']) || doc.schema !== 1 || !isRequestId(doc.id) || !isStamp(doc.at)
-    || path !== `requests/${doc.id}.stop.json`) {
-    throw new Error('Invalid stop request');
-  }
-  return { schema: doc.schema, id: doc.id, at: doc.at };
-}
-
 export function acknowledgeCreate(original: Uint8Array, readback: Uint8Array | null) {
   return readback !== null && original.length === readback.length && original.every((byte, i) => byte === readback[i]);
 }
@@ -109,7 +70,7 @@ export function readRequestStatus(path: string, bytes: Uint8Array, request: {
     ...(similar ? ['sealed'] : ['paper', 'added', 'existing'])];
   if (schema !== 1 || !isRequestId(id) || id !== request.id || path !== `requests/${id}.status.json`
     || kind !== request.kind || typeof state !== 'string' || !states.includes(state)
-    || !isStamp(at) || !(next_at === null || isStamp(next_at)) || typeof reason !== 'string'
+    || !isStamp(at) || !(next_at === null || isStamp(next_at)) || (similar && typeof reason !== 'string')
     || Object.keys(doc).some(key => !allowed.includes(key))) {
     throw new Error('Invalid request status');
   }
@@ -119,14 +80,22 @@ export function readRequestStatus(path: string, bytes: Uint8Array, request: {
     return { ...doc, schema, id, kind, state, at, next_at, reason: reason === 'sealed' || reason === 'reload' ? reason : '' };
   }
   const { paper, added, existing } = doc;
-  if ((paper !== undefined && (!isLibraryId(paper) || paper !== request.paper))
-    || (added !== undefined && (!Array.isArray(added) || added.length > 20 || !added.every(
-      (row: unknown) => isRecord(row) && isLibraryId(row.id) && typeof row.title === 'string' && row.title.length <= 300,
-    )))
-    || (existing !== undefined && (!Array.isArray(existing) || existing.length > 20 || !existing.every(isLibraryId)))) {
+  if ((paper !== undefined && paper !== request.paper)
+    || (added !== undefined && (!Array.isArray(added) || added.length > 20))
+    || (existing !== undefined && (!Array.isArray(existing) || existing.length > 20 || !existing.every(isWorkerPaperId)))) {
     throw new Error('Invalid status papers');
   }
-  return { ...doc, schema, id, kind, state, at, next_at, reason: ordinaryReasons.includes(reason) ? reason : '' };
+  const papers = added?.map((row: unknown) => {
+    if (!isRecord(row) || !isWorkerPaperId(row.id) || typeof row.title !== 'string' || row.title.length > 300) {
+      throw new Error('Invalid status papers');
+    }
+    return { id: row.id, title: row.title };
+  });
+  return {
+    ...doc, schema, id, kind, state, at, next_at,
+    reason: typeof reason === 'string' && ordinaryReasons.includes(reason) ? reason : '',
+    ...(papers && { added: papers }), ...(existing && { existing }),
+  };
 }
 
 type WorkerKey = Awaited<ReturnType<typeof readSealingKey>>;
@@ -181,11 +150,14 @@ export async function openSimilarResponse(
   const { key, additionalData } = await similarCipher(worker, privateKey, request, 'response');
   const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData, tagLength: 128 }, key, ciphertext);
   const doc = readObject(new Uint8Array(bytes), similarCap);
-  if (!hasKeys(doc, ['state', 'papers']) || doc.state !== 'done' || !Array.isArray(doc.papers)
-    || doc.papers.length > 20) throw new Error('Invalid Similar result');
+  if (!hasKeys(doc, ['state', 'papers']) || doc.state !== 'done') throw new Error('Invalid Similar result');
+  return { state: doc.state, papers: readSimilarPapers(doc.papers) };
+}
+
+export function readSimilarPapers(value: unknown) {
+  if (!Array.isArray(value) || value.length > 20) throw new Error('Invalid Similar result');
   const seen = new Set<number>();
-  const rows: unknown[] = doc.papers;
-  const papers = rows.map(row => {
+  return Array.from(value, (row: unknown) => {
     if (!isRecord(row)) throw new Error('Invalid Similar paper');
     const { paper_id, title, venue, year, url, closeness, in_library, library_row_id } = row;
     if (!isCount(paper_id) || paper_id < 1 || seen.has(paper_id) || typeof title !== 'string' || !title.trim() || title.length > 1000
@@ -207,5 +179,4 @@ export async function openSimilarResponse(
     seen.add(paper_id);
     return { paper_id, title, venue, year, url, closeness, in_library, library_row_id };
   });
-  return { state: doc.state, papers };
 }

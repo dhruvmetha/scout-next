@@ -1,7 +1,7 @@
 import { captureCacheFence } from '../platform/database';
 import { readCachedMedia, type MediaCacheSession } from '../platform/media-cache';
+import { sha256 } from './formats/worker-files';
 import { githubReader, isMediaAssetPath, isMediaPaperId, mediaRepository, type GitHubRequest } from './github';
-import { hex } from './git-blob';
 import { isRecord } from './json';
 
 type ReadDataAt = (path: string, head: string) => Promise<Uint8Array | null>;
@@ -90,8 +90,7 @@ export function readMediaAsset(path: string, session: MediaAssetSession): Promis
   const expected = path.slice('thumbs/'.length, -'.webp'.length);
   const reader = githubReader(session.send, mediaRepository, 'main', session.fence.signal, session.token);
   return readCachedMedia([session.owner, mediaRepository, path], session, () => reader.readMediaBytes(path), async bytes => {
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    if (hex(new Uint8Array(digest)) !== expected || bytes.byteLength < 12) return null;
+    if (await sha256(bytes) !== expected || bytes.byteLength < 12) return null;
     const header = new DataView(bytes);
     // Decoders can sniff another format even when the Blob claims to be WebP.
     if (header.getUint32(0) !== 0x52494646 || header.getUint32(8) !== 0x57454250

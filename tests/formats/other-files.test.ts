@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from 'vitest';
+import { expect, expectTypeOf, test } from 'vitest';
 import { briefAnswerText, mergeBriefAnswer, readBrief, readBriefAnswer, readBriefIndex } from '../../src/data/formats/brief-files';
 import {
-  acknowledgeCreate, encodeAddRequest, encodeStopRequest, openSimilarResponse, readRequest,
-  readRequestStatus, readStopRequest, sealSimilarRequest,
+  acknowledgeCreate, encodeAddRequest, encodeStopRequest, openSimilarResponse, readRequestStatus, sealSimilarRequest,
 } from '../../src/data/formats/request-files';
-import { readActivity, readSealingKey, readTaste, type TasteFeedback } from '../../src/data/formats/worker-files';
+import { readActivity, readSealingKey, readTaste, sha256, type TasteFeedback } from '../../src/data/formats/worker-files';
 
 const encoder = new TextEncoder();
 const encode = (value: unknown) => encoder.encode(JSON.stringify(value));
@@ -105,8 +104,21 @@ test.each([
 });
 
 test('validates brief answers against their paper id', () => {
-  expect(readBriefAnswer(answerPath, answerBytes)).toEqual(answer);
-  expect(() => readBriefAnswer('briefs/wrong-moon.json', answerBytes)).toThrow();
+  const result = readBriefAnswer(answerPath, answerBytes);
+  expect(result).toEqual(answer);
+  expectTypeOf(result.source.bytes).toEqualTypeOf<number>();
+  expectTypeOf(result.source.chars).toEqualTypeOf<number>();
+  expect(() => readBriefAnswer('briefs/wrong-moon.json', answerBytes)).toThrow('The brief file is malformed: paper');
+});
+
+test('marks truncated brief JSON as invalid', () => {
+  expect(() => readBriefAnswer(answerPath, encoder.encode('{')))
+    .toThrow(expect.objectContaining({ briefWhy: 'invalid' }));
+});
+
+test.each([null, {}])('classifies a brief with no schema as malformed (%j)', value => {
+  expect(() => readBriefAnswer(answerPath, encode(value)))
+    .toThrow(expect.objectContaining({ message: 'The brief file is malformed: schema', briefWhy: 'invalid' }));
 });
 
 test('strips legacy citations from displayed answer text', () => {
@@ -115,6 +127,17 @@ test('strips legacy citations from displayed answer text', () => {
 
 test('refuses brief answers with inconsistent source coverage', () => {
   expect(() => readBriefAnswer(answerPath, encode({ ...answer, source: { ...source, truncated: false } }))).toThrow();
+});
+
+test('marks an invalid library answer as malformed like an upload answer', () => {
+  const answers = answer.answers.map(row => row.n === 1 ? { ...row, answer: '\u007f' } : row);
+  expect(() => readBriefAnswer(answerPath, encode({ ...answer, answers })))
+    .toThrow(expect.objectContaining({ briefWhy: 'invalid' }));
+});
+
+test('hashes only the bytes covered by a buffer view', async () => {
+  const bytes = encoder.encode('xmoony');
+  await expect(sha256(new DataView(bytes.buffer, 1, 4))).resolves.toBe(sha('moon'));
 });
 
 const firstHead = '1'.repeat(40);
@@ -187,27 +210,16 @@ test('prepares an answer and its merged index together', async () => {
 const add = { schema: 1, id, kind: 'add', input: 'Paper moon', star: false, at };
 const stop = { schema: 1, id, at };
 const status = { schema: 1, id, kind: 'add' as const, state: 'done', reason: 'added', at, next_at: null, added: [{ id: paper, title: 'Paper moon' }] };
-const requestPath = `requests/${id}.json`;
-const stopPath = `requests/${id}.stop.json`;
 const statusPath = `requests/${id}.status.json`;
 
-test('encodes Classic add bytes after replacing controls and clipping between characters', async () => {
+test('encodes Classic add bytes after replacing controls and clipping between characters', () => {
   const bytes = encodeAddRequest(id, at, ' \u0085' + 'x'.repeat(1998) + '\u0000🌙 ', false);
   const input = 'x'.repeat(1998);
   expect(bytes).toEqual(encode({ ...add, input }));
-  await expect(readRequest(requestPath, bytes)).resolves.toEqual({ ...add, input });
 });
 
-test('reads old brief requests and rejects a wrong path id', async () => {
-  const brief = { schema: 1, id, kind: 'brief', paper, at };
-  await expect(readRequest(requestPath, encode(brief))).resolves.toEqual(brief);
-  await expect(readRequest(`requests/${'0'.repeat(32)}.json`, encode(brief))).rejects.toThrow();
-});
-
-test('validates stops separately from requests', () => {
+test('encodes Classic stop bytes', () => {
   expect(encodeStopRequest(id, at)).toEqual(encode(stop));
-  expect(readStopRequest(stopPath, encode(stop))).toEqual(stop);
-  expect(() => readStopRequest(stopPath, encode(add))).toThrow();
 });
 
 test.each([
@@ -223,6 +235,20 @@ test('validates status and clears unknown reasons', () => {
   expect(readRequestStatus(statusPath, encode({ ...status, reason: 'made up' }), { id, kind: 'add' }))
     .toEqual({ ...status, reason: '' });
   expect(() => readRequestStatus(statusPath, encode(status), { id, kind: 'brief', paper })).toThrow();
+});
+
+test('accepts upload-prefixed IDs in existing Add statuses', () => {
+  const doc = { ...status, existing: ['up-example'] };
+  expect(readRequestStatus(statusPath, encode(doc), { id, kind: 'add' }).existing).toEqual(doc.existing);
+});
+
+test('clears a null Add status reason', () => {
+  expect(readRequestStatus(statusPath, encode({ ...status, reason: null }), { id, kind: 'add' }).reason).toBe('');
+});
+
+test('returns only public fields from added status rows', () => {
+  const doc = { ...status, added: [{ id: paper, title: 'Paper moon', extra: 'discard' }] };
+  expect(readRequestStatus(statusPath, encode(doc), { id, kind: 'add' }).added).toEqual(status.added);
 });
 
 test('enforces the smaller ordinary status size cap', () => {
@@ -251,10 +277,12 @@ test('binds sealed Similar plaintext to the exact exchange and keeps it out of t
   const key = await readSealingKey(encode(worker.doc));
   const plaintext = { title: 'Private moon', abstract: 'An unpublished fold' };
   const { request, bytes, privateKey } = await sealSimilarRequest(key, id, at, plaintext);
-  expect(new TextDecoder().decode(bytes)).not.toMatch(/title|abstract|Private moon|unpublished fold/);
-  const stored = await readRequest(requestPath, bytes);
-  expect(stored).toEqual(request);
-  if (stored.kind !== 'similar') throw new Error('Expected a Similar request');
+  const text = new TextDecoder().decode(bytes);
+  expect(text).not.toMatch(/title|abstract|Private moon|unpublished fold/);
+  expect(JSON.parse(text)).toStrictEqual({
+    schema: 1, id, kind: 'similar', at, key_id,
+    public_key: request.public_key, nonce: request.nonce, ciphertext: request.ciphertext,
+  });
   const peer = await crypto.subtle.importKey('raw', Buffer.from(request.public_key, 'base64url'), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: peer }, worker.privateKey, 256);
   const material = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
@@ -269,19 +297,21 @@ test('binds sealed Similar plaintext to the exact exchange and keeps it out of t
   }, await cipher('request'), Buffer.from(request.ciphertext, 'base64url'));
   expect(new TextDecoder().decode(opened)).toBe(JSON.stringify(plaintext));
 
-  const result = { state: 'done', papers: [{
+  const publicPaper = {
     paper_id: 1, title: 'Paper moon', venue: '', year: '', url: 'https://doi.org/10.1234/paper-moon',
     closeness: 'Very close', in_library: true, library_row_id: paper,
-  }] };
+  };
+  const result = { state: 'done', papers: [{ ...publicPaper, extra: 'discard' }] };
   const iv = new Uint8Array(12);
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: encoder.encode(context + '\nresponse') }, await cipher('response'), encode(result),
   );
   const sealed = { key_id, nonce: Buffer.from(iv).toString('base64url'), ciphertext: Buffer.from(ciphertext).toString('base64url') };
   const reply = { schema: 1, id, kind: 'similar', state: 'done', reason: 'sealed', at, next_at: null, sealed };
-  const status = readRequestStatus(statusPath, encode(reply), stored);
+  const status = readRequestStatus(statusPath, encode(reply), request);
   expect(status).toEqual(reply);
-  await expect(openSimilarResponse(key, privateKey, stored, status)).resolves.toEqual(result);
+  await expect(openSimilarResponse(key, privateKey, request, status))
+    .resolves.toStrictEqual({ state: 'done', papers: [publicPaper] });
   await expect(openSimilarResponse(key, privateKey, { ...request, at: '2001-02-03T00:00:01Z' }, status))
     .rejects.toThrow();
   expect(() => readRequestStatus(statusPath, encode({ ...reply, sealed: { ...sealed, key_id: '0'.repeat(32) } }), request)).toThrow();

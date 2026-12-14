@@ -15,7 +15,7 @@ type FixtureSession = ReturnType<typeof openFixtureLibrary>;
 type Collection = 'entries' | 'annos' | 'ink';
 type NoteItem = PaperNotes[Collection][number];
 
-export type NoteItemEdit = {
+type NoteItemEdit = {
   collection: Collection;
   itemId: string;
   baseline: NoteItem | null;

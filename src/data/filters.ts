@@ -10,7 +10,7 @@ const sortKeys = {
   list: 'scholar_listpage_sort_v1', search: 'scholar_search_sort_v1',
 } as const;
 
-export type FilterScreen = keyof typeof sortKeys;
+type FilterScreen = keyof typeof sortKeys;
 type Sort = 'best' | 'latest' | 'new';
 type FilterYear = { mode: 'any' } | { mode: 'since'; since: number } | { mode: 'range'; from: number; to: number };
 export type FiltersDraft = {

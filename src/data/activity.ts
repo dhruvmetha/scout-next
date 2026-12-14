@@ -3,7 +3,7 @@ import { GitHubReadError, type githubReader } from './github';
 
 type Session = Pick<ReturnType<typeof githubReader>, 'readAt'> & { readonly signal: AbortSignal };
 type Note = ReturnType<typeof readActivity>;
-export type ActivityState =
+type ActivityState =
   | { state: 'loading' | 'absent' | 'invalid' | 'failed' }
   | { state: 'ready'; note: Note };
 

@@ -1,6 +1,7 @@
 import { gitBlobSha, hex } from '../git-blob';
 import { isRecord } from '../json';
 import { decryptJson, encryptJson } from '../vault';
+import { isSha256, sha256 } from './worker-files';
 
 const MiB = 1024 * 1024;
 const maxPdfSize = 100 * MiB;
@@ -10,7 +11,6 @@ const manifestCap = 256 * 1024;
 const ivSize = 12;
 const partOverhead = ivSize + 16;
 const uploadId = /^up-[0-9a-f]{12}$/;
-const sha256 = /^[0-9a-f]{64}$/;
 const sha1 = /^[0-9a-f]{40}$/;
 const id32 = /^[0-9a-f]{32}$/;
 const encode = new TextEncoder();
@@ -36,13 +36,9 @@ function validSize(value: unknown, max: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= max;
 }
 
-async function pdfHash(bytes: BufferSource) {
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
-}
-
 async function uploadLocation({ salt, upload }: UploadPdfContext) {
   if (!uploadId.test(upload)) throw new Error('Invalid upload id');
-  const vaultId = (await pdfHash(salt)).slice(0, 32);
+  const vaultId = (await sha256(salt)).slice(0, 32);
   return { vaultId, folder: `annotations/uploads/${vaultId}/${upload}` };
 }
 
@@ -55,7 +51,7 @@ export async function sealUploadPdf(context: UploadPdfContext, pdf: unknown): Pr
   const { key, upload, contentHash } = context;
   const { vaultId, folder } = await uploadLocation(context);
   const bytes = new Uint8Array(await pdf.arrayBuffer());
-  const hash = await pdfHash(bytes);
+  const hash = await sha256(bytes);
   if (contentHash && contentHash !== hash) return null;
 
   const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -95,7 +91,7 @@ export async function readUploadPdf(
     throw new Error('Invalid encrypted PDF manifest');
   }
   const { size, hash, nonce, parts: entries } = manifest;
-  if (!validSize(size, maxPdfSize) || typeof hash !== 'string' || !sha256.test(hash) ||
+  if (!validSize(size, maxPdfSize) || !isSha256(hash) ||
       (contentHash && contentHash !== hash) || typeof nonce !== 'string' || !id32.test(nonce) ||
       !Array.isArray(entries) || !validSize(entries.length, 1024)) {
     throw new Error('Invalid encrypted PDF manifest');
@@ -129,7 +125,7 @@ export async function readUploadPdf(
     pdf.set(new Uint8Array(plain), offset);
     offset += plain.byteLength;
   }
-  if (await pdfHash(pdf) !== hash) throw new Error('Invalid encrypted PDF');
+  if (await sha256(pdf) !== hash) throw new Error('Invalid encrypted PDF');
   return { blob: new Blob([pdf], { type: 'application/pdf' }), hash };
 }
 
@@ -149,6 +145,6 @@ export function mergeFetchedPdf(current: unknown, fetched: FetchedPdf) {
 
 export async function shouldRemoveFetchedPdf(current: unknown, markedHash: string) {
   // The storage caller applies cleanup to the same snapshot it checked.
-  return current instanceof Blob && validSize(current.size, maxPdfSize) && sha256.test(markedHash) &&
-    await pdfHash(await current.arrayBuffer()) === markedHash;
+  return current instanceof Blob && validSize(current.size, maxPdfSize) && isSha256(markedHash) &&
+    await sha256(await current.arrayBuffer()) === markedHash;
 }

@@ -3,7 +3,7 @@ import { withStorageLock } from '../platform/storage';
 import { canonicalJson } from './canonical-json';
 import { encodePaperNotes, indexCounts, mergeNotesIndex, mergePaperNotes, readNotesIndex, readPaperNotes, type NotesIndex, type PaperNotes } from './formats/notes';
 import { mergeUploadState, validateUploadState } from './formats/upload-state';
-import { hex } from './git-blob';
+import { sha256 } from './formats/worker-files';
 import { type githubReader, type GitHubRequest } from './github';
 import { isRecord, parseStrictJson } from './json';
 import { writePinned, type PinnedOperation } from './pinned-write';
@@ -34,9 +34,7 @@ export async function noteRevision(paper: PaperNotes, id: string): Promise<NoteR
   const stamp = Object.hasOwn(paper.deleted, id) ? paper.deleted[id] ?? '' : '';
   const deleted = stamp !== '' && stamp >= (item?.updated ?? '');
   const revision = deleted ? stamp : item;
-  const content = revision === undefined ? '' : hex(new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalJson(revision))),
-  ));
+  const content = revision === undefined ? '' : await sha256(canonicalJson(revision));
   return { at: deleted ? stamp : item?.updated ?? '', content };
 }
 

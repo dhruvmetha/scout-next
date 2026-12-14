@@ -4,6 +4,7 @@ import { isCount, isLibraryId, isSha256, isStamp, readObject, sha256 } from './w
 
 const indexPath = 'briefs/_index.json';
 const indexCap = 2 * 1024 * 1024;
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const currentRecipe = 'brief-v3';
 const currentQuestions = [
   ['problem', 'What problem does this paper solve? (The answer to this question should not include the solution—just the problem. Why should I care about this paper?)'],
@@ -40,47 +41,43 @@ function malformedBrief(field: string) {
   return Object.assign(new Error('The brief file is malformed: ' + field), { briefWhy: 'invalid' });
 }
 
-function readBriefSource(source: unknown, upload: boolean) {
-  if (source === null || typeof source !== 'object' || (!upload && Array.isArray(source))
-    || !('url' in source) || typeof source.url !== 'string' || !source.url
-    || !('sha256' in source) || !isSha256(source.sha256)
-    || !('bytes' in source) || !isCount(source.bytes)
-    || !('pages_total' in source) || !isCount(source.pages_total)
-    || !('pages_supplied' in source) || !isCount(source.pages_supplied)
-    || !('chars' in source) || !isCount(source.chars)
-    || !('truncated' in source) || typeof source.truncated !== 'boolean') {
-    throw upload ? malformedBrief('source') : new Error('Invalid brief source');
-  }
-  if (!source.pages_supplied || source.pages_total < source.pages_supplied
-    || source.truncated !== (source.pages_supplied < source.pages_total) || !source.chars || !source.bytes) {
-    throw upload ? malformedBrief('coverage') : new Error('Invalid brief source');
-  }
-  return source;
-}
-
-export function briefFileOK(value: unknown, paper: string) {
+export function briefFileOK(value: unknown, paper: unknown, upload: boolean) {
   if (!isRecord(value) || value.schema !== 1) throw malformedBrief('schema');
-  if (value.paper !== paper || !/^up-[0-9a-f]{12}$/.test(paper)) throw malformedBrief('paper');
-  if (!isRecipe(value.recipe)) throw malformedBrief('recipe');
-  for (const field of ['model', 'effort', 'instructions_sha256', 'answered_at', 'title']) {
-    if (typeof value[field] !== 'string') throw malformedBrief(field);
+  if (typeof paper !== 'string' || value.paper !== paper || !(upload ? /^up-[0-9a-f]{12}$/.test(paper) : isLibraryId(paper))) {
+    throw malformedBrief('paper');
   }
-  if (!isStamp(value.answered_at)) throw malformedBrief('answered_at');
-  readBriefSource(value.source, true);
+  const { recipe, model, effort, instructions_sha256, answered_at, title, source } = value;
+  if (!isRecipe(recipe)) throw malformedBrief('recipe');
+  if (typeof model !== 'string') throw malformedBrief('model');
+  if (typeof effort !== 'string') throw malformedBrief('effort');
+  if (typeof instructions_sha256 !== 'string') throw malformedBrief('instructions_sha256');
+  if (!isStamp(answered_at)) throw malformedBrief('answered_at');
+  if (typeof title !== 'string') throw malformedBrief('title');
+  if (!isRecord(source)) throw malformedBrief('source');
+  const { url, sha256, bytes, pages_total, pages_supplied, chars, truncated } = source;
+  if (typeof url !== 'string' || !url || !isSha256(sha256) || !isCount(bytes) || !isCount(pages_total)
+    || !isCount(pages_supplied) || !isCount(chars) || typeof truncated !== 'boolean') throw malformedBrief('source');
+  if (!pages_supplied || pages_total < pages_supplied || truncated !== (pages_supplied < pages_total) || !chars || !bytes) {
+    throw malformedBrief('coverage');
+  }
   if (!Array.isArray(value.answers) || value.answers.length !== 10) throw malformedBrief('answers');
-  value.answers.forEach((entry: unknown, index) => {
+  const answers = value.answers.map((entry: unknown, index) => {
     const n = index + 1;
-    if (entry === null || typeof entry !== 'object' || !('n' in entry) || entry.n !== n
-      || !('answer' in entry) || typeof entry.answer !== 'string' || !entry.answer.trim()
-      || !('label' in entry) || typeof entry.label !== 'string' || !entry.label.trim()
-      || !('key' in entry) || typeof entry.key !== 'string') throw malformedBrief('answer ' + String(n));
+    if (!isRecord(entry) || entry.n !== n || typeof entry.answer !== 'string' || !entry.answer.trim()
+      || typeof entry.label !== 'string' || !entry.label.trim() || typeof entry.key !== 'string') {
+      throw malformedBrief('answer ' + String(n));
+    }
+    const { answer, key, label } = entry;
     const current = currentQuestions[index];
-    if (value.recipe === currentRecipe && (entry.key !== current?.[0] || entry.label !== current[1])) {
+    if (recipe === currentRecipe && (key !== current?.[0] || label !== current[1])) {
       throw malformedBrief('label ' + String(n));
     }
-    if (!isBriefText(entry.answer) || !isBriefText(entry.label)) throw malformedBrief('control characters in ' + String(n));
+    if (!isBriefText(answer) || !isBriefText(label)) throw malformedBrief('control characters in ' + String(n));
+    return { ...entry, n, answer, key, label };
   });
-  return value;
+  return { ...value, paper, recipe, model, effort, answered_at, title, answers, source: {
+    ...source, url, sha256, bytes, chars, pages_total, pages_supplied, truncated,
+  } };
 }
 
 function readQuestions(value: unknown, recipe: string) {
@@ -120,20 +117,16 @@ export function readBriefIndex(bytes: Uint8Array) {
 }
 
 export function readBriefAnswer(path: string, bytes: Uint8Array) {
-  const doc = readObject(bytes, Infinity);
-  const { paper, recipe, model, effort, instructions_sha256, answered_at, title } = doc;
-  if (doc.schema !== 1 || !isLibraryId(paper) || path !== briefPath(paper) || !isRecipe(recipe)
-    || typeof model !== 'string' || typeof effort !== 'string' || typeof instructions_sha256 !== 'string'
-    || !isStamp(answered_at) || typeof title !== 'string') throw new Error('Invalid brief answer');
-  const source = readBriefSource(doc.source, false);
-  const answers = readQuestions(doc.answers, recipe).map(question => {
-    if (!isBriefText(question.answer)) throw new Error('Invalid brief answer text');
-    return { ...question, answer: question.answer };
-  });
-  return { ...doc, paper, recipe, model, effort, answered_at, title, answers, source: {
-    ...source, url: source.url, sha256: source.sha256, pages_total: source.pages_total,
-    pages_supplied: source.pages_supplied, truncated: source.truncated,
-  } };
+  let doc: unknown;
+  try {
+    doc = JSON.parse(decoder.decode(bytes));
+  } catch (error) {
+    if (error instanceof Error) throw Object.assign(error, { briefWhy: 'invalid' });
+    throw malformedBrief('JSON');
+  }
+  const data = briefFileOK(doc, isRecord(doc) ? doc.paper : undefined, false);
+  if (path !== briefPath(data.paper)) throw malformedBrief('paper');
+  return data;
 }
 
 export function briefAnswerText(answer: string) {

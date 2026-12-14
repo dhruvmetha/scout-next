@@ -16,7 +16,7 @@ const path = 'interests_database.csv';
 const noChange = new Error('No interest change');
 const status = { approve: 'confirmed', dismiss: 'rejected', remove: 'rejected', restore: 'confirmed' } as const;
 
-export type CapturedInterestEdit = {
+type CapturedInterestEdit = {
   readonly operationId: string;
   readonly kind: Action['kind'] | 'undo';
   readonly target: { readonly repo: string; readonly branch: string };
