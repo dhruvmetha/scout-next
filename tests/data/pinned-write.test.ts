@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { githubReader, type GitHubRequest } from '../../src/data/github';
 import { writePinned, type PinnedOperation } from '../../src/data/pinned-write';
+import { advanceFixture, fixtureTreeAt } from '../fixtures';
 
 const repo = 'synthetic/private-papers';
 const target = { repo, branch: 'main' };
@@ -14,32 +15,8 @@ const protectedPath = 'daily/current.json';
 function history() {
   const git = fixtureGit({ [paper]: 'base', [index]: 'index', [protectedPath]: 'original' });
   const reader = githubReader(git, repo, target.branch, new AbortController().signal);
-  const request = (route: string, method: string, body?: object) =>
-    git(api + route, { method, ...(body && { body: JSON.stringify(body) }) });
-
-  async function advance(files: Record<string, string>) {
-    const parent = await reader.head();
-    const tree = await sha(await request('/git/trees', 'POST', {
-      base_tree: await treeAt(parent),
-      tree: Object.entries(files).map(([path, content]) => ({ path, content, type: 'blob', mode: '100644' })),
-    }));
-    const commit = await sha(await request('/git/commits', 'POST', { tree, parents: [parent], message: 'Competing edit' }));
-    expect((await request(refRoute, 'PATCH', { sha: commit, force: false })).status).toBe(200);
-    return commit;
-  }
-
-  async function treeAt(commit: string) {
-    const data: unknown = await (await request('/git/commits/' + commit, 'GET')).json();
-    if (!data || typeof data !== 'object' || !('tree' in data)) throw new Error('Missing tree');
-    return sha(Response.json(data.tree));
-  }
-
-  async function sha(response: Response) {
-    const data: unknown = await response.json();
-    if (!data || typeof data !== 'object' || !('sha' in data) || typeof data.sha !== 'string') throw new Error('Missing SHA');
-    return data.sha;
-  }
-
+  const advance = (files: Record<string, string>) => advanceFixture(git, files, repo);
+  const treeAt = (commit: string) => fixtureTreeAt(git, api, commit);
   return { git, reader, advance, treeAt };
 }
 

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, spyOn, waitFor, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 import { Split } from '../../src/ui/Layout';
 
 const meta = {
@@ -10,27 +10,7 @@ const meta = {
     first: <div>Reading list</div>,
     second: <div>Overview</div>,
   },
-  parameters: {
-    viewport: {
-      options: {
-        belowSplit: { name: '819 px', styles: { width: '819px', height: '1180px' } },
-        iPad: { name: 'iPad', styles: { width: '820px', height: '1180px' } },
-        sidewaysPhone: { name: 'Sideways phone', styles: { width: '844px', height: '390px' } },
-      },
-    },
-  },
-  beforeEach: () => {
-    if (matchMedia('(pointer: coarse) and (hover: none)').matches) return;
-
-    // The desktop runner supplies the viewport, while this double supplies touch input.
-    const match = window.matchMedia.bind(window);
-    const touch = spyOn(window, 'matchMedia').mockImplementation((query) =>
-      match(query.replace('(pointer: coarse) and (hover: none) and ', '')),
-    );
-    return () => {
-      touch.mockRestore();
-    };
-  },
+  parameters: { touchViewport: true },
 } satisfies Meta<typeof Split>;
 
 export default meta;

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadCatalog, type Catalog, type Paper } from '../../src/data/catalog';
 import { feedPool, followMarks, orderedFeedIds, tastePromote } from '../../src/data/feed';
+import { matchesFilters } from '../../src/data/filters';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { openFixtureLibrary } from '../../src/data/library';
 import { dynamicRelevance, releaseDay, scoreParts } from '../../src/data/ranking';
@@ -11,9 +12,9 @@ it.each(orderCases.filter(({ screen }) => screen === 'foryou' || screen === 'fol
   if (screen !== 'foryou' && screen !== 'following') throw new Error('Expected a feed case');
   const catalog = await loadCatalog(openFixtureLibrary(fixtureGit(files)));
   const pool = feedPool(catalog, screen);
-  // Task 5 supplies the predicate in the app. These are the two narrowed fixture pools.
-  const filtered = filters.interest ? pool.filter(paper => paper.matched_interests === 'Paper models')
-    : filters.venue ? pool.filter(paper => paper.venue === 'CoRL 2026') : pool;
+  const filtered = pool.filter(paper => matchesFilters(paper, {
+    interestIds: filters.interest ?? [], venueIds: filters.venue ?? [], year: { mode: 'any' },
+  }, screen, catalog));
   expect(orderedFeedIds(filtered, catalog, screen, sort, filters.interest ?? [], undefined)).toEqual(classicIds);
 });
 

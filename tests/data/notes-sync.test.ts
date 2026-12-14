@@ -5,10 +5,10 @@ import { githubReader, type GitHubRequest } from '../../src/data/github';
 import { isRecord } from '../../src/data/json';
 import { openFixtureLibrary } from '../../src/data/library';
 import { flushNotes, loadNotesFile } from '../../src/data/notes-sync';
-import { writePinned } from '../../src/data/pinned-write';
 import { openReaderNotes } from '../../src/data/reader-notes';
 import { createVault, decryptJson, encryptJson, unlockVault } from '../../src/data/vault';
 import { openDatabase } from '../../src/platform/database';
+import { advanceFixture, fixtureTransaction } from '../fixtures';
 
 const stores = {
   scholar_notes: new Map<string, unknown>(),
@@ -20,32 +20,19 @@ vi.mock('../../src/platform/database', () => ({
   databaseTransaction: (
     db: { name: keyof typeof stores }, _names: string[], _mode: IDBTransactionMode,
     work: (transaction: object) => { result: unknown } | undefined, signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    const files = stores[db.name];
-    const events: (() => void)[] = [];
-    const result = work({ objectStore: () => ({
-      openCursor() {
-        const entries = files.entries();
-        const request = { result: null as { key: string; value: unknown; continue(): void } | null, onsuccess() {} };
-        const next = () => {
-          const { value } = entries.next();
-          request.result = value ? { key: value[0], value: value[1], continue: () => { events.push(next); } } : null;
-          request.onsuccess();
-        };
-        events.push(next);
-        return request;
-      },
-      get(name: string) {
-        const request = { result: structuredClone(files.get(name)), onsuccess() {} };
-        events.push(() => { request.onsuccess(); });
-        return request;
-      },
-      put(value: unknown, name: string) { files.set(name, structuredClone(value)); },
-    }) });
-    for (const event of events) event();
-    return Promise.resolve(result?.result);
-  },
+  ) => fixtureTransaction(signal, work, () => stores[db.name], (files, _read, enqueue) => ({
+    openCursor() {
+      const entries = files.entries();
+      const request = { result: null as { key: string; value: unknown; continue(): void } | null, onsuccess() {} };
+      const next = () => {
+        const { value } = entries.next();
+        request.result = value ? { key: value[0], value: value[1], continue: () => { enqueue(next); } } : null;
+        request.onsuccess();
+      };
+      enqueue(next);
+      return request;
+    },
+  })),
 }));
 
 vi.mock('../../src/platform/storage', () => ({
@@ -110,15 +97,7 @@ async function history(files: Record<string, object> = {}, metadata: object | nu
   const open = (id: string, wrap?: (send: GitHubRequest) => GitHubRequest) =>
     openReaderNotes(openFixtureLibrary(wrap ? wrap(git) : git), { key, meta, generation }, id);
 
-  async function compete(name: string, content: string) {
-    await writePinned({
-      target, signal: library.signal, message: 'Competing fixture save', maxAttempts: 1,
-      checkOwnership() {}, acknowledge() {}, baseline: null, local: null,
-      merge: () => Promise.resolve([{ path: folder + name, content }]),
-      confirms: () => Promise.resolve(false),
-    }, git);
-    return reader.head();
-  }
+  const compete = (name: string, content: string) => advanceFixture(git, { [folder + name]: content });
 
   async function read(name: string) {
     const file = await reader.readAt(await reader.head(), folder + name);

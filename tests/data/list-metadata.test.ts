@@ -6,10 +6,10 @@ import { type GitHubRequest } from '../../src/data/github';
 import { isRecord } from '../../src/data/json';
 import { openFixtureLibrary } from '../../src/data/library';
 import { openListMetadata } from '../../src/data/list-metadata';
-import { writePinned } from '../../src/data/pinned-write';
 import { createVault, decryptJson, encryptJson } from '../../src/data/vault';
 import { databaseTransaction, openDatabase } from '../../src/platform/database';
 import { readStorage, writeStorage } from '../../src/platform/storage';
+import { advanceFixture } from '../fixtures';
 
 const created = '2001-01-01';
 const at = '2001-02-01T00:00:00.000Z';
@@ -19,7 +19,6 @@ const evidenceKey = 'scholar_list_evidence_v1';
 const index = '_index.json';
 const indexPath = 'annotations/' + index;
 const vaultPath = 'annotations/_vault.json';
-const target = { repo: 'example-owner/fixture-library', branch: 'main' };
 const inBrowser = typeof indexedDB !== 'undefined';
 const paper: Paper = { id: 'example-paper', title: 'A folded moon', date_found: created, user_lists: 'Models' };
 
@@ -53,13 +52,7 @@ async function open(git: GitHubRequest, papers: Paper[] = [], vault?: Parameters
   return { session, ...await openListMetadata(session, { head, papers, lists: readListDefinitions(file?.text ?? null) }, vault) };
 }
 
-async function replace(git: GitHubRequest, path: string, content: string) {
-  await writePinned({
-    target, signal: new AbortController().signal, maxAttempts: 1, message: 'Competing fixture save',
-    checkOwnership() {}, acknowledge() {}, baseline: null, local: null,
-    merge: () => Promise.resolve([{ path, content }]), confirms: () => Promise.resolve(false),
-  }, git);
-}
+const replace = (git: GitHubRequest, path: string, content: string) => advanceFixture(git, { [path]: content });
 
 test('lists-definitions resolves a legacy membership and an empty owner definition', async () => {
   const { listMetadata } = await open(fixtureGit({ [readingListsPath]: definitions({ 'list-empty': {

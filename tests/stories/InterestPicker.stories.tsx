@@ -12,8 +12,7 @@ const meta = {
   title: 'InterestPicker',
   component: InterestPicker,
   args: { selectedId: 'paper-moons', rows, onChange: fn() },
-  parameters: { viewport: { options: { phone: { name: 'Phone', styles: { width: '390px', height: '640px' } } } } },
-  globals: { viewport: { value: 'phone' } },
+  globals: { viewport: { value: 'compactPhone' } },
   render: function ControlledPicker(args) {
     const [selectedId, setSelectedId] = useState(args.selectedId);
     return <InterestPicker {...args} selectedId={selectedId} onChange={(id) => { setSelectedId(id); args.onChange(id); }} />;
@@ -41,11 +40,7 @@ const longLabel = 'Paper moons folded from maps of imaginary mountains, rivers, 
 
 export const LongName: Story = {
   args: { rows: [{ id: 'paper-moons', label: longLabel, group: 'Core', remaining: 2 }] },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    style.fontSize = '150%';
-    return () => { style.removeProperty('font-size'); };
-  },
+  parameters: { largeText: true },
   play: async ({ canvasElement }) => {
     const trigger = within(canvasElement).getByRole('button', { name: longLabel });
     const label = within(trigger).getByText(longLabel);

@@ -11,15 +11,8 @@ const meta = {
   component: Sheet,
   parameters: {
     layout: 'fullscreen',
-    viewport: {
-      options: {
-        phone: { name: 'Phone', styles: { width: '390px', height: '640px' } },
-        shortPhone: { name: 'Short phone', styles: { width: '390px', height: '240px' } },
-        wide: { name: 'Wide', styles: { width: '1180px', height: '820px' } },
-      },
-    },
   },
-  globals: { viewport: { value: 'phone' } },
+  globals: { viewport: { value: 'compactPhone' } },
   args: {
     trigger: <Button variant="secondary">Open sheet</Button>,
     title: 'Save to a list',
@@ -87,7 +80,7 @@ export const PhoneForm: Story = {
 
 export const WideAnchoredForm: Story = {
   args: formArgs,
-  globals: { viewport: { value: 'wide' } },
+  globals: { viewport: { value: 'iPadLandscape' } },
   play: async ({ canvasElement }) => {
     const form = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Unlock notes' });
     const trigger = within(canvasElement).getByRole('button', { name: 'Open sheet' });
@@ -114,12 +107,11 @@ export const LightForm: Story = {
 export const LargestText: Story = {
   args: formArgs,
   globals: { viewport: { value: 'shortPhone' } },
+  parameters: { largeText: true },
   beforeEach: ({ canvasElement }) => {
     const { style } = canvasElement.ownerDocument.documentElement;
-    style.fontSize = '150%';
     style.setProperty('--safe-area-bottom', '34px');
     return () => {
-      style.removeProperty('font-size');
       style.removeProperty('--safe-area-bottom');
     };
   },

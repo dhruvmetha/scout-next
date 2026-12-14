@@ -88,13 +88,7 @@ const longLabel = 'Save this sample paper to the reading list for tomorrow’s d
 export const LongLabel: Story = {
   args: { children: longLabel },
   globals: { viewport: { value: 'iphone12', isRotated: false } },
-  parameters: { viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true, viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
   play: async ({ args, canvasElement, userEvent }) => {
     const button = within(canvasElement).getByRole('button', { name: longLabel });
     await expect(button).toHaveStyle({ fontSize: '22.5px' });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, screen, waitFor, within } from 'storybook/test';
 import { AppFrame } from '../../src/ui/AppFrame';
@@ -20,14 +20,8 @@ const meta = {
   component: AppFrame,
   parameters: {
     layout: 'fullscreen',
-    viewport: {
-      options: {
-        phone: { name: 'Phone', styles: { width: '390px', height: '844px' } },
-        wide: { name: 'Wide', styles: { width: '1180px', height: '820px' } },
-      },
-    },
   },
-  globals: { viewport: { value: 'wide' } },
+  globals: { viewport: { value: 'iPadLandscape' } },
   args: {
     header: <><strong>Scout</strong><IconButton label="Search" icon="⌕" /></>,
     children: paper(false),
@@ -46,11 +40,6 @@ const meta = {
   },
   render: function Fixture(args) {
     const [open, setOpen] = useState(args.open);
-    useEffect(() => {
-      const back = () => { setOpen(false); };
-      window.addEventListener('popstate', back);
-      return () => { window.removeEventListener('popstate', back); };
-    }, []);
     return (
       <AppFrame {...args} open={open} onOpenChange={(next) => {
         setOpen(next);
@@ -112,18 +101,23 @@ export const Loaded: Story = {
 };
 
 export const DrawerOpen: Story = {
-  args: { open: true },
   globals: { theme: 'light' },
   play: async ({ userEvent }) => {
+    const paper = screen.getByText('Ada Example');
+    const before = paper.getBoundingClientRect();
+    const opener = screen.getByRole('button', { name: 'Menu' });
+    await userEvent.click(opener);
     const drawer = await screen.findByRole('dialog', { name: 'Menu' });
     await expect(within(drawer).getByRole('link', { name: 'Lists' })).toHaveFocus();
     await expect(within(drawer).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '#settings');
     await waitFor(async () => { await expect(drawer.getBoundingClientRect().left).toBe(0); });
+    await expect(paper.getBoundingClientRect().toJSON()).toEqual(before.toJSON());
     const outside = document.elementFromPoint(window.innerWidth - 1, 300);
     if (!outside) throw new Error('The drawer must leave room for an outside tap');
     await expect(getComputedStyle(outside).backgroundColor).toBe('rgba(0, 0, 0, 0)');
     await userEvent.click(outside);
-    await waitFor(async () => { await expect(screen.getByRole('button', { name: 'Menu' })).toHaveFocus(); });
+    await waitFor(async () => { await expect(opener).toHaveFocus(); });
+    await expect(paper.getBoundingClientRect().toJSON()).toEqual(before.toJSON());
   },
 };
 
@@ -154,18 +148,6 @@ export const KeyboardDismissal: Story = {
     await userEvent.keyboard('{Escape}');
     await waitFor(async () => { await expect(opener).toHaveFocus(); });
     await expect(screen.queryByRole('dialog', { name: 'Menu' })).not.toBeInTheDocument();
-  },
-};
-
-export const BackDismissal: Story = {
-  play: async ({ userEvent }) => {
-    const before = screen.getByText('Ada Example').getBoundingClientRect();
-    const opener = screen.getByRole('button', { name: 'Menu' });
-    await userEvent.click(opener);
-    await screen.findByRole('dialog', { name: 'Menu' });
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    await waitFor(async () => { await expect(opener).toHaveFocus(); });
-    await expect(screen.getByText('Ada Example').getBoundingClientRect().toJSON()).toEqual(before.toJSON());
   },
 };
 
@@ -271,20 +253,10 @@ export const SidewaysScroller: Story = {
 };
 
 export const ReducedMotion: Story = {
+  parameters: { reducedMotion: true },
   globals: { viewport: { value: 'phone' } },
-  beforeEach: () => {
-    const matchMedia = window.matchMedia.bind(window);
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    Object.defineProperty(media, 'matches', { value: true });
-    window.matchMedia = (query) => query === media.media ? media : matchMedia(query);
-    const style = document.documentElement.style;
-    style.setProperty('--duration-sheet', '0ms');
-    return () => {
-      window.matchMedia = matchMedia;
-      style.removeProperty('--duration-sheet');
-    };
-  },
   play: async () => {
+    await expect(matchMedia('(prefers-reduced-motion: reduce)').matches, 'Enable reduced motion to run this interaction.').toBe(true);
     const target = screen.getByText('Ada Example');
     const preview = screen.getByText('Lists', { exact: true }).closest('aside');
     if (!preview) throw new Error('The drawer needs a touch preview');

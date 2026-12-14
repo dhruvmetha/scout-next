@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { addRequestReadOptions, addRequests } from '../../src/data/add-request';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { githubReader, type GitHubRequest } from '../../src/data/github';
-import { isRecord } from '../../src/data/json';
 import { openFixtureLibrary } from '../../src/data/library';
 import { readStorage, writeStorage } from '../../src/platform/storage';
+import { advanceFixture } from '../fixtures';
 
 const target = { repo: 'example-owner/fixture-library', branch: 'main' };
 const binding = `${target.repo}@${target.branch}`;
@@ -51,25 +51,7 @@ afterEach(() => {
 function history(files: Record<string, string | Uint8Array> = {}) {
   const git: GitHubRequest = fixtureGit(files);
   const reader = githubReader(git, target.repo, target.branch, new AbortController().signal);
-  async function gitJson(route: string, body?: object) {
-    const response = await git(base + route, body && { method: 'POST', body: JSON.stringify(body) });
-    const doc: unknown = await response.json();
-    if (!response.ok || !isRecord(doc) || typeof doc.sha !== 'string') throw new Error('Invalid fake Git reply');
-    return { sha: doc.sha, tree: doc.tree };
-  }
-  async function worker(files: Record<string, string | null>) {
-    const parent = await reader.head();
-    const commit = await gitJson('/git/commits/' + parent);
-    if (!isRecord(commit.tree)) throw new Error('Missing worker base tree');
-    const tree = await gitJson('/git/trees', {
-      base_tree: commit.tree.sha,
-      tree: Object.entries(files).map(([path, content]) => ({
-        path, type: 'blob', mode: '100644', ...(content === null ? { sha: null } : { content }),
-      })),
-    });
-    const next = await gitJson('/git/commits', { tree: tree.sha, parents: [parent], message: 'Fake worker' });
-    expect((await git(base + ref, { method: 'PATCH', body: JSON.stringify({ sha: next.sha, force: false }) })).ok).toBe(true);
-  }
+  const worker = (files: Record<string, string | null>) => advanceFixture(git, files);
   const read = async (path: string) => {
     const file = await reader.readAt(await reader.head(), path, addRequestReadOptions(path, id));
     if (file) return new TextDecoder().decode(file.bytes);

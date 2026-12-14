@@ -44,7 +44,12 @@ export const Loading: Story = {
   play: async ({ args, canvasElement, mount }) => {
     await mount(<ReadingList {...args} />);
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole('status', { name: label })).toBeVisible();
+    const status = canvas.getByRole('status', { name: label });
+    await expect(status).toBeVisible();
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const [pulse] = status.getAnimations({ subtree: true });
+      await expect(pulse?.effect?.getComputedTiming().duration).toBeGreaterThan(0);
+    }
     await expect(canvas.queryByRole('article')).not.toBeInTheDocument();
     const loading = occupiedRegions(canvasElement);
     await mount(<ReadingList loading={false} />);
@@ -56,15 +61,10 @@ export const Loading: Story = {
 export const Loaded: Story = { args: { loading: false } };
 
 export const ReducedMotion: Story = {
-  beforeEach: ({ canvasElement }) => () => { canvasElement.style.removeProperty('--duration-sheet'); },
+  parameters: { reducedMotion: true },
   play: async ({ canvasElement }) => {
+    await expect(matchMedia('(prefers-reduced-motion: reduce)').matches, 'Enable reduced motion to run this interaction.').toBe(true);
     const status = within(canvasElement).getByRole('status', { name: label });
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const [pulse] = status.getAnimations({ subtree: true });
-      await expect(pulse?.effect?.getComputedTiming().duration).toBeGreaterThan(0);
-    }
-    // The shared tokens set this duration to zero for reduced motion.
-    canvasElement.style.setProperty('--duration-sheet', '0ms');
     const activePulse = status.getAnimations({ subtree: true }).some(
       ({ effect }) => Number(effect?.getComputedTiming().duration) > 0,
     );

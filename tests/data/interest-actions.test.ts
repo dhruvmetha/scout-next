@@ -4,8 +4,8 @@ import { filterLoad, filterState } from '../../src/data/filters';
 import { fixtureGit } from '../../src/data/fixture-git';
 import { createInterestActions } from '../../src/data/interest-actions';
 import { openFixtureLibrary } from '../../src/data/library';
-import { writePinned } from '../../src/data/pinned-write';
 import { scoreParts, strengthView } from '../../src/data/ranking';
+import { advanceFixture } from '../fixtures';
 
 const path = 'interests_database.csv';
 const header = 'interest_name,category,relevance_mapping,status,related_to,discovered_from,date_added,date_updated,notes,aliases,worker\n';
@@ -23,7 +23,6 @@ async function setup(csv = header + folding) {
       name: 'Models', names: ['Models'], created: '2001-02-02', at: '2001-02-02', interest: 'Creasing', deleted: false,
     } } }),
   });
-  const target = { repo: 'example-owner/fixture-library', branch: 'main' };
   let afterRead: (() => Promise<void>) | undefined;
   const reads: (string | null)[] = [];
   const session = openFixtureLibrary(async (url, init) => {
@@ -38,14 +37,7 @@ async function setup(csv = header + folding) {
     return response;
   });
 
-  async function compete(content: string) {
-    await writePinned({
-      target, signal: session.signal, message: 'Competing fixture edit', maxAttempts: 1,
-      baseline: null, local: null, checkOwnership() {}, acknowledge() {},
-      merge: () => Promise.resolve([{ path, content }]), confirms: () => Promise.resolve(false),
-    }, git);
-    return session.head();
-  }
+  const compete = (content: string) => advanceFixture(git, { [path]: content });
 
   return {
     catalog: await loadCatalog(session), actions: createInterestActions(session), compete, session,

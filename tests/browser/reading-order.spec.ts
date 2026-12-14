@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build } from 'vite';
 import type { NotesIndex } from '../../src/data/formats/notes';
-import { scoutServer } from './scout-server';
+import { buildFixtureModules, scoutServer } from './scout-server';
 
 declare const ScoutReading: typeof import('../../src/data/reading');
 declare const Vault: { index: Pick<NotesIndex, 'reading'> };
@@ -74,16 +73,11 @@ test('complete Continue reading projections match Classic r49', async ({ page, c
     expect(classic.cards).toEqual(['tie-z', 'tie-a', 'remote']);
     expect(classic.phone).toBe('tie-z');
 
-    const bundle = await build({
-      configFile: false, logLevel: 'error',
-      define: { 'import.meta.env.SCOUT_BUILD_IDENTITY': JSON.stringify('preview') },
-      build: { write: false, lib: { entry: 'src/data/reading.ts', formats: ['es'] } },
-    });
-    const output = Array.isArray(bundle) ? bundle[0] : bundle;
-    const chunk = output && 'output' in output ? output.output[0] : undefined;
-    if (chunk?.type !== 'chunk') throw new Error('Missing reading module');
+    const modules = await buildFixtureModules({ reading: 'src/data/reading.ts' });
+    const reading = modules.get('reading.js');
+    if (reading === undefined) throw new Error('Missing reading module');
     const moduleUrl = server.origin + '/__test__/reading.js';
-    await page.route(moduleUrl, route => route.fulfill({ contentType: 'text/javascript', body: chunk.code }));
+    await page.route(moduleUrl, route => route.fulfill({ contentType: 'text/javascript', body: reading }));
     await page.goto(server.origin + '/__test__/');
     await page.addScriptTag({
       type: 'module', content: `import * as reading from ${JSON.stringify(moduleUrl)}; globalThis.ScoutReading = reading;`,

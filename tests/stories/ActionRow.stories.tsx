@@ -168,13 +168,7 @@ export const ReplacedDuringPress: Story = {
 export const EnlargedText: Story = {
   args: Overview.args,
   globals: { viewport: { value: 'iphone12', isRotated: false } },
-  parameters: { viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true, viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
   play: async ({ args, canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
     const viewportWidth = canvasElement.ownerDocument.documentElement.clientWidth;

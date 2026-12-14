@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { build } from 'vite';
 import { fixtureGit } from '../../src/data/fixture-git';
 import example from '../media/example.json' with { type: 'json' };
+import { buildFixtureModules } from './scout-server';
 
 const dataApi = 'https://api.github.com/repos/dhruvmetha/scholar-dashboard-data';
 const paper = 'example-paper-amber';
 const modulePath = '/scout-next/__media-test__/';
-const scripts = new Map<string, string>();
+let scripts: Map<string, string>;
 declare const Library: typeof import('../../src/data/library');
 declare const Media: typeof import('../../src/data/media');
 declare const Identity: typeof import('../../src/platform/identity');
@@ -18,17 +18,9 @@ function external(url: URL) {
 }
 
 test.beforeAll(async () => {
-  const result = await build({
-    configFile: false, base: '/scout-next/', logLevel: 'error',
-    build: { write: false, lib: {
-      entry: { library: 'src/data/library.ts', media: 'src/data/media.ts', identity: 'src/platform/identity.ts' },
-      formats: ['es'],
-    } },
-  });
-  for (const output of [result].flat()) {
-    if (!('output' in output)) throw new Error('Missing browser test modules');
-    for (const file of output.output) if (file.type === 'chunk') scripts.set(file.fileName, file.code);
-  }
+  scripts = await buildFixtureModules({
+    library: 'src/data/library.ts', media: 'src/data/media.ts', identity: 'src/platform/identity.ts',
+  }, '/scout-next/');
 });
 
 test.use({ serviceWorkers: 'block' });

@@ -10,6 +10,7 @@ import baseline from '../../docs/parity/classic-baseline.json' with { type: 'jso
 import { fixtureGit } from '../../src/data/fixture-git';
 import { checkFixtureWrites } from './fixture-writes';
 import { isRecord } from '../../src/data/json';
+import { advanceFixture } from '../fixtures';
 
 const classicPath = '/scholar-dashboard/';
 const nextPath = '/scout-next/';
@@ -27,6 +28,22 @@ const contentTypes = new Map([
   ['.woff2', 'font/woff2'], ['.png', 'image/png'], ['.svg', 'image/svg+xml'],
 ]);
 
+export async function buildFixtureModules(
+  entry: Record<string, string>, base = '/', identity: 'preview' | 'production' = 'preview',
+) {
+  const result = await build({
+    configFile: false, base, logLevel: 'error',
+    define: { 'import.meta.env.SCOUT_BUILD_IDENTITY': JSON.stringify(identity) },
+    build: { write: false, lib: { entry, formats: ['es'], fileName: (_format, name) => name + '.js' } },
+  });
+  const modules = new Map<string, string>();
+  for (const bundle of [result].flat()) {
+    if (!('output' in bundle)) throw new Error('Missing fixture modules');
+    for (const file of bundle.output) if (file.type === 'chunk') modules.set(file.fileName, file.code);
+  }
+  return modules;
+}
+
 const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
 
 async function readBuildFile(dir: string, name: string) {
@@ -42,7 +59,8 @@ const modules = {
   ScoutLibrary: 'src/data/library.ts',
   ScoutVault: 'src/data/vault.ts',
   ScoutWriter: 'src/data/pinned-write.ts',
-  ScoutPapers: 'src/data/formats/papers.ts',
+  ScoutPaperActions: 'src/data/paper-actions.ts',
+  ScoutCatalog: 'src/data/catalog.ts',
   ScoutNotes: 'src/data/formats/notes.ts',
 };
 
@@ -242,28 +260,8 @@ export async function scoutServer(
       if (!isRecord(ref) || !isRecord(ref.object) || typeof ref.object.sha !== 'string') throw new Error('Missing fixture branch');
       return ref.object.sha;
     },
-    async advance(changes: Record<string, string | null>) {
-      const parent = await server.head();
-      const commit: unknown = await (await server.request(new Request(api('/git/commits/' + parent)))).json();
-      if (!isRecord(commit) || !isRecord(commit.tree)) throw new Error('Missing fixture base tree');
-      const tree = Object.entries(changes).map(([path, content]) => ({
-        path, type: 'blob', mode: '100644', ...(content === null ? { sha: null } : { content }),
-      }));
-      let response = await server.request(new Request(api('/git/trees'), {
-        method: 'POST', body: JSON.stringify({ base_tree: commit.tree.sha, tree }),
-      }));
-      const treeResult: unknown = await response.json();
-      if (!response.ok || !isRecord(treeResult)) throw new Error('Worker tree rejected');
-      response = await server.request(new Request(api('/git/commits'), {
-        method: 'POST', body: JSON.stringify({ tree: treeResult.sha, parents: [parent], message: 'Fixture worker update' }),
-      }));
-      const result: unknown = await response.json();
-      if (!response.ok || !isRecord(result) || typeof result.sha !== 'string') throw new Error('Worker commit rejected');
-      response = await server.request(new Request(api('/git/refs/heads/main'), {
-        method: 'PATCH', body: JSON.stringify({ sha: result.sha, force: false }),
-      }));
-      if (!response.ok) throw new Error('Worker ref update rejected');
-      return result.sha;
+    advance(changes: Record<string, string | null>) {
+      return advanceFixture((url, init) => server.request(new Request(url, init)), changes, 'synthetic/private-papers');
     },
     async files(head: string) {
       const files: Record<string, string> = {};

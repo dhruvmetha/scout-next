@@ -13,14 +13,7 @@ export default meta;
 
 export const Wrapped: StoryObj<typeof meta> = {
   globals: { viewport: { value: 'mobile1' } },
-  beforeEach: ({ canvasElement }) => {
-    const root = canvasElement.ownerDocument.documentElement;
-    const fontSize = root.style.fontSize;
-    root.style.fontSize = '150%';
-    return () => {
-      root.style.fontSize = fontSize;
-    };
-  },
+  parameters: { largeText: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const first = canvas.getByText('Today').getBoundingClientRect();

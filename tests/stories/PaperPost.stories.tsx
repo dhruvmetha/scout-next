@@ -26,14 +26,6 @@ const meta = {
   },
   parameters: {
     layout: 'fullscreen',
-    viewport: {
-      options: {
-        phone: { name: 'Phone', styles: { width: '390px', height: '844px' } },
-        tablet: { name: 'Tablet', styles: { width: '820px', height: '1180px' } },
-        landscape: { name: 'Landscape tablet', styles: { width: '1180px', height: '820px' } },
-        desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' } },
-      },
-    },
   },
   globals: { viewport: { value: 'phone' } },
   beforeEach: ({ canvasElement }) => {
@@ -131,7 +123,7 @@ export const MissingTakeaway: Story = {
 
 export const MainFigure: Story = {
   args: { media: { figure: { ...entry.figure, src: fullSize }, previewUrl: thumbnail } },
-  globals: { viewport: { value: 'tablet' } },
+  globals: { viewport: { value: 'iPad' } },
   play: async ({ canvasElement, userEvent }) => {
     const { takeaway, title, authors } = meta.args;
     const canvas = within(canvasElement);
@@ -157,7 +149,7 @@ export const MainFigure: Story = {
 
 export const VideoPoster = {
   args: { media: { video: { ...entry.video, kind: 'file', src: clip }, previewUrl: poster } },
-  globals: { viewport: { value: 'landscape' } },
+  globals: { viewport: { value: 'iPadLandscape' } },
 } satisfies Story;
 
 export const VideoPlaying: Story = {
@@ -190,12 +182,7 @@ export const LongText = {
 
 export const EnlargedText: Story = {
   args: { ...LongText.args, ...VideoPoster.args },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true },
   play: async ({ args, canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
     const link = canvas.getByRole('link');

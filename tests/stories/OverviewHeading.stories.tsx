@@ -64,11 +64,6 @@ const meta = {
   },
   parameters: {
     layout: 'fullscreen',
-    viewport: { options: {
-      phone: { name: 'Phone', styles: { width: '390px', height: '844px' } },
-      tablet: { name: 'Tablet', styles: { width: '820px', height: '1180px' } },
-      desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' } },
-    } },
   },
   globals: { viewport: { value: 'desktop' } },
 } satisfies Meta<typeof Overview>;
@@ -107,7 +102,7 @@ export const Standalone: Story = { play: headingOrder };
 
 export const Pane: Story = {
   args: { pane: true },
-  globals: { viewport: { value: 'tablet' } },
+  globals: { viewport: { value: 'iPad' } },
   play: headingOrder,
 };
 
@@ -146,12 +141,7 @@ export const LongestText: Story = {
     title: 'Testing long-horizon path planning with a wheeled robot in unfamiliar arenas with movable gates and obstacles',
     authors: [{ name: longestName, href: '#search?q=sample' }],
   },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const size = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = size; };
-  },
+  parameters: { largeText: true },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('heading', { name: args.takeaway })).toHaveStyle({ fontSize: '33px' });

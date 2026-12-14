@@ -1,6 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { runnerImport } from 'vite';
 import { hrefFor } from '../../src/app/routes';
-import { readPaperPair } from '../../src/data/formats/papers';
+import { loadCatalog } from '../../src/data/catalog';
+import { fixtureGit } from '../../src/data/fixture-git';
+import { githubReader } from '../../src/data/github';
 import { scoutServer } from './scout-server';
 
 const pageSize = 30;
@@ -37,25 +40,34 @@ const steps = [
   { query: 'wor', first: 2001, total: 1800 },
   { query: 'world', first: 2901, total: 900 },
   { query: 'world author:o', first: 3201, total: 600 },
-  { query: 'world author:o', first: 3501, total: 300, interest: interestB },
+  { query: 'world author:o', first: 3501, total: 300, unfilteredTotal: 600, interest: interestB },
 ].map(({ first, ...step }) => ({
   ...step,
   ids: Array.from({ length: pageSize }, (_, offset) => paperId(first + offset)),
 }));
 
-test('timing fixture changes every visible result', () => {
-  const encoder = new TextEncoder();
-  const { rows } = readPaperPair(encoder.encode(files['papers_database.csv']), encoder.encode(files['papers_state.csv']));
+test('timing fixture changes every visible result', async () => {
+  const { signal } = new AbortController();
+  const catalog = await loadCatalog({
+    ...githubReader(fixtureGit(files), 'example-owner/fixture-library', 'main', signal), signal,
+  });
+  const nodeEnv = process.env.NODE_ENV;
+  const { module: { searchCatalog } } = await runnerImport<typeof import('../../src/data/search')>(
+    './src/data/search.ts', { configFile: false, logLevel: 'error' },
+  ).finally(() => {
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+  });
   let previous: string[] = [];
-  for (const { query, interest, ids, total } of steps) {
-    // The fixture uses only a title term, one author qualifier and equal ranking keys.
-    const [title = '', author] = query.split(' author:');
-    const matches = rows.filter(row => row.title.includes(title) && (!author || row.authors?.toLowerCase().includes(author))
-      && (!interest || row.matched_interests === interest));
-    const visible = matches.map(row => row.id).sort().slice(0, pageSize);
+  for (const { query, interest, ids, total, unfilteredTotal = total } of steps) {
+    const { ids: matches, total: wordMatches } = searchCatalog(catalog, query, 'all', 'best', {
+      interestIds: interest ? [interest] : [], venueIds: [], year: { mode: 'any' },
+    });
+    const visible = matches.slice(0, pageSize);
     expect(visible, query).not.toEqual(previous);
     expect(visible, query).toEqual(ids);
     expect(matches, query).toHaveLength(total);
+    expect(wordMatches, query).toBe(unfilteredTotal);
     previous = visible;
   }
 });

@@ -11,12 +11,8 @@ const meta = {
   component: SavePicker,
   parameters: {
     layout: 'fullscreen',
-    viewport: { options: {
-      phone: { name: 'Phone', styles: { width: '390px', height: '640px' } },
-      wide: { name: 'Wide', styles: { width: '1180px', height: '820px' } },
-    } },
   },
-  globals: { viewport: { value: 'phone' } },
+  globals: { viewport: { value: 'compactPhone' } },
   args: {
     trigger: <Button variant="secondary">Save</Button>,
     open: true,
@@ -70,7 +66,7 @@ export const PhoneChoices: Story = {
 };
 
 export const WideLibraryWithNotesLocked: Story = {
-  globals: { theme: 'light', viewport: { value: 'wide' } },
+  globals: { theme: 'light', viewport: { value: 'iPadLandscape' } },
   render: (args) => <><p>Library · Notes locked</p><SavePicker {...args} /></>,
   play: async ({ args, canvasElement, userEvent }) => {
     const picker = await findPicker(canvasElement);
@@ -188,12 +184,7 @@ export const ListReplacedDuringPress = replacementStory('list');
 
 export const LongListName: Story = {
   args: { personalLists: [{ ...personalList, label: 'Origami patterns for paper cranes, kites, boats, and lanterns' }] },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true },
   play: async ({ canvasElement }) => {
     const choices = within(await findPicker(canvasElement));
     const list = choices.getByRole('button', { name: 'Origami patterns for paper cranes, kites, boats, and lanterns' });

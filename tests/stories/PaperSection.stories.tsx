@@ -28,13 +28,7 @@ export const Reading: Story = {
 
 export const LargestReadingText: Story = {
   globals: { theme: 'light', viewport: { value: 'iphone12' } },
-  parameters: { viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true, viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
   play: async ({ canvasElement }) => {
     const prose = within(canvasElement).getByText(paragraph);
     await expect(prose).toHaveStyle({ fontSize: '25.5px' });

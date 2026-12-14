@@ -8,6 +8,7 @@ import {
   readDailyCurrent, readDailyLedger, mergeDailyLedgers, saveDailyBundle, undoDailyValues,
   type DailyLedger,
 } from '../../src/data/formats/daily';
+import { advanceFixture } from '../fixtures';
 
 const at = '2001-02-03T00:00:00Z';
 const list = { name: 'A', names: ['A'], created: at, at, interest: null, deleted: false };
@@ -160,7 +161,6 @@ const savedLedger = '{"operations":{"00000000-0000-0000-0000-000000000001":{"at"
   + '"predecessor":null}},"schema":1,"undone":[]}';
 
 const repo = 'synthetic/private-papers';
-const api = 'https://api.github.com/repos/' + repo;
 const renamedLists = JSON.stringify({ schema: 1, lists: { 'list-a': renamed } });
 
 function fixture(seed?: Record<string, string>) {
@@ -170,27 +170,7 @@ function fixture(seed?: Record<string, string>) {
   const signal = new AbortController().signal;
   const reader = githubReader(git, repo, 'main', signal);
 
-  async function advance(files: Record<string, string>) {
-    const head = await reader.head();
-    const parent: unknown = await (await git(api + '/git/commits/' + head)).json();
-    ok(parent && typeof parent === 'object' && 'tree' in parent && parent.tree
-      && typeof parent.tree === 'object' && 'sha' in parent.tree);
-    const tree: unknown = await (await git(api + '/git/trees', { method: 'POST', body: JSON.stringify({
-      base_tree: parent.tree.sha,
-      tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })),
-    }) })).json();
-    ok(tree && typeof tree === 'object' && 'sha' in tree);
-    const commit: unknown = await (await git(api + '/git/commits', { method: 'POST', body: JSON.stringify({
-      tree: tree.sha, parents: [head], message: 'Competing edit',
-    }) })).json();
-    ok(commit && typeof commit === 'object' && 'sha' in commit);
-    const response = await git(api + '/git/refs/heads/main', {
-      method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }),
-    });
-    expect(response.ok).toBe(true);
-    return reader.head();
-  }
-
+  const advance = (files: Record<string, string>) => advanceFixture(git, files, repo);
   return { git, reader, signal, advance };
 }
 

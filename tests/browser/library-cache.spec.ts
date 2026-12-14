@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { build } from 'vite';
-import { fixtureApi, scoutServer } from './scout-server';
+import { buildFixtureModules, fixtureApi, scoutServer } from './scout-server';
 
 const target = 'synthetic/private-papers@main';
 const paper = 'papers_database.csv';
@@ -43,29 +42,12 @@ const bindingsModule = `
 `;
 
 test.beforeAll(async () => {
-  for (const identity of ['production', 'preview']) {
-    const output = await build({
-      configFile: false,
-      logLevel: 'error',
-      define: { 'import.meta.env.SCOUT_BUILD_IDENTITY': JSON.stringify(identity) },
-      build: {
-        write: false,
-        lib: {
-          entry: {
-            cache: 'src/data/library-cache.ts', database: 'src/platform/database.ts',
-            daily: 'src/data/daily-view.ts', github: 'src/data/github.ts',
-          },
-          formats: ['es'],
-          fileName: (_format, entry) => entry + '.js',
-        },
-      },
-    });
-    for (const bundle of [output].flat()) {
-      if (!('output' in bundle)) throw new Error('Expected built cache modules');
-      for (const chunk of bundle.output) {
-        if (chunk.type === 'chunk') assets.set(`/scout-next/cache-test/${identity}/${chunk.fileName}`, chunk.code);
-      }
-    }
+  for (const identity of ['production', 'preview'] as const) {
+    const modules = await buildFixtureModules({
+      cache: 'src/data/library-cache.ts', database: 'src/platform/database.ts',
+      daily: 'src/data/daily-view.ts', github: 'src/data/github.ts',
+    }, '/', identity);
+    for (const [name, code] of modules) assets.set(`/scout-next/cache-test/${identity}/${name}`, code);
   }
 });
 

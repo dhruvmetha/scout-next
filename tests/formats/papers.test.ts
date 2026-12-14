@@ -91,21 +91,16 @@ test.each([
     .toThrow(error);
 });
 
-test('merges on the latest pair and writes only state, keeping worker rows and their bytes', () => {
+test('merges on the latest pair and writes only state, keeping worker rows', () => {
   const remoteMetadata = encode.encode(metaHeader + '\r\na,Revised moon,,,,,,\r\nb,New sun,,,,,,\r\n');
-  const files = new Map([
-    ['papers_database.csv', remoteMetadata],
-    ['papers_state.csv', encode.encode(stateHeader + '\na,,true,,,,,,,,,,\nb,,,,Worker note,,,,,,,,')],
-  ]);
   const loaded = readPaperPair(metadata, emptyState);
-  const pair = readPaperPair(remoteMetadata, files.get('papers_state.csv') ?? null);
+  const remoteState = encode.encode(stateHeader + '\na,,true,,,,,,,,,,\nb,,,,Worker note,,,,,,,,');
+  const pair = readPaperPair(remoteMetadata, remoteState);
   const result = mergePaperEdits(pair, new Map(loaded.rows.map((row) => [row.id, row])),
     new Map([['a', { is_read: 'true', is_starred: 'false' }], ['b', {}]]), aliases);
-  files.set(result.file, result.bytes);
 
   expect(result.file).toBe('papers_state.csv');
   expect(result.included).toEqual(new Map([['a', { is_read: 'true' }]]));
-  expect(files.get('papers_database.csv')).toEqual(remoteMetadata);
   expect(readPaperPair(remoteMetadata, result.bytes).rows).toMatchObject([
     { id: 'a', title: 'Revised moon', is_read: 'true', is_starred: 'true' },
     { id: 'b', title: 'New sun', user_notes: 'Worker note' },

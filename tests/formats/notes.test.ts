@@ -7,6 +7,7 @@ import {
   readNotesIndex,
   readPaperNotes,
 } from '../../src/data/formats/notes';
+import { decryptJson, encryptJson } from '../../src/data/vault';
 
 const early = '2001-02-03T00:00:00.000Z';
 const late = '2001-02-04T00:00:00.000Z';
@@ -196,26 +197,6 @@ test('keeps shared upload and folder merge results in the index', () => {
   });
 });
 
-type VaultCodec = {
-  encryptJson(key: CryptoKey, value: unknown): Promise<unknown>;
-  decryptJson(key: CryptoKey, value: unknown): Promise<unknown>;
-};
-
-// Exercise the real codec once Task 5 is present.
-const vault = import.meta.glob<VaultCodec>('/src/data/vault.ts', { eager: true })['/src/data/vault.ts'] ?? {
-  async encryptJson(key: CryptoKey, value: unknown) {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(value)));
-    return { v: 1, iv: Buffer.from(iv).toString('base64'), ct: Buffer.from(ct).toString('base64'), updated: early };
-  },
-  async decryptJson(key: CryptoKey, value: { iv: string; ct: string }): Promise<unknown> {
-    const raw = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: Buffer.from(value.iv, 'base64') }, key, Buffer.from(value.ct, 'base64'),
-    );
-    return JSON.parse(new TextDecoder().decode(raw));
-  },
-};
-
 test('round-trips paper notes and color names through the vault envelope', async () => {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const typed = { ...highlight, id: 'a2', note: 'A typed comment' };
@@ -224,8 +205,8 @@ test('round-trips paper notes and color names through the vault envelope', async
   const sample = { ...paper, entries: [entry], annos: [highlight, typed, written, unmarked], ink: [{ ...stroke, page: 1 }] };
   const parsed = readPaperNotes(name, sample);
   const wire = encodePaperNotes(parsed);
-  const envelope = await vault.encryptJson(key, wire);
-  const plain = await vault.decryptJson(key, envelope);
+  const envelope = await encryptJson(key, wire);
+  const plain = await decryptJson(key, envelope);
   expect(plain).toEqual({ ...sample, annos: [highlight, typed, { ...written, note: '\u2060' }, unmarked] });
   expect(JSON.stringify(envelope)).not.toMatch(/invented passage|typed comment|Test the fold/);
   expect(parsed.annos[2]?.note).toBe('');
@@ -234,7 +215,7 @@ test('round-trips paper notes and color names through the vault envelope', async
   expect(indexCounts(decoded)).toEqual({ h: 2, c: 2, g: 1, d: 1 });
 
   const labels = readNotesIndex({ ...index, colors: { orange: 'Read the appendix' }, colorsUpdated: late });
-  const encrypted = await vault.encryptJson(key, labels);
+  const encrypted = await encryptJson(key, labels);
   expect(JSON.stringify(encrypted)).not.toContain('Read the appendix');
-  expect(readNotesIndex(await vault.decryptJson(key, encrypted))).toEqual(labels);
+  expect(readNotesIndex(await decryptJson(key, encrypted))).toEqual(labels);
 });

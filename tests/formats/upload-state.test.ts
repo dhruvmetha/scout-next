@@ -1,8 +1,9 @@
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   mergeReviewFolders, mergeUploadBrief, mergeUploadReview, mergeUploads, mergeUploadState,
   similarMerge, validateReviewFolderRecord, validateUploadState,
 } from '../../src/data/formats/upload-state';
+import { decryptJson, encryptJson } from '../../src/data/vault';
 
 const upload = 'up-0123456789ab';
 const id = 'upload-state-up-0123456789ab';
@@ -23,6 +24,8 @@ const folders = {
   reviewFolders: { 'folder-example': folder },
 };
 const uploadState = { ...record, state: { review: { done: true, doneAt: first } } };
+
+afterEach(() => vi.useRealTimers());
 
 test.each([
   ['upload-state-up-0123456789aB.json', uploadState],
@@ -199,31 +202,20 @@ test('uses the greater name on an equal folder clock and keeps the first otherwi
     .toEqual({ 'folder-example': beta });
 });
 
-const vault = {
-  async encryptJson(key: CryptoKey, value: unknown) {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(value)));
-    return { v: 1, iv: Buffer.from(iv).toString('base64'), ct: Buffer.from(ct).toString('base64'), updated: first };
-  },
-  async decryptJson(key: CryptoKey, envelope: { iv: string; ct: string }): Promise<unknown> {
-    const plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: Buffer.from(envelope.iv, 'base64') }, key, Buffer.from(envelope.ct, 'base64'),
-    );
-    return JSON.parse(new TextDecoder().decode(plain));
-  },
-};
-
 test.each([
   [filename, { ...uploadState, state: { brief } }, 'A paper fold'],
   ['up-review-folders-v1.json', folders, 'Alpha'],
 ] as const)('validates %s after decrypting it without exposing the plaintext in the envelope', async (name, value, privateText) => {
+  const writtenAt = new Date(second);
+  vi.setSystemTime(writtenAt);
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  const envelope = await vault.encryptJson(key, value);
-  const plain = await vault.decryptJson(key, envelope);
+  const envelope = await encryptJson(key, value);
+  const plain = await decryptJson(key, envelope);
   const validated = name === filename
     ? validateUploadState(name, plain)
     : validateReviewFolderRecord(name, plain);
   expect(JSON.stringify(validated)).toBe(JSON.stringify(value));
   expect(Object.keys(envelope)).toEqual(['v', 'iv', 'ct', 'updated']);
+  expect(envelope.updated).toBe(writtenAt.toISOString());
   expect(JSON.stringify(envelope)).not.toContain(JSON.stringify(privateText));
 });

@@ -1,40 +1,25 @@
 import { expect } from '@playwright/test';
-import { build } from 'vite';
 import scan from '../../docs/formats/classic-scan.json' with { type: 'json' };
 import { chatPath, indexes, schemas, seedProfile, test, upload } from './store-fixtures';
+import { buildFixtureModules } from './scout-server';
 
 // Each case seeds and reopens IndexedDB in a persistent WebKit profile; 30 s is too short on a shared machine.
 test.describe.configure({ timeout: 90_000 });
 
 const assets = new Map<string, string>();
 test.beforeAll(async () => {
-  for (const identity of ['production', 'preview']) {
-    const output = await build({
-      configFile: false,
-      logLevel: 'error',
-      define: { 'import.meta.env.SCOUT_BUILD_IDENTITY': JSON.stringify(identity) },
-      build: {
-        write: false,
-        lib: {
-          entry: { database: 'src/platform/database.ts', storage: 'src/platform/storage.ts' },
-          formats: ['es'],
-          fileName: (_format, entry) => entry,
-        },
-      },
-    });
-    for (const bundle of [output].flat()) {
-      if (!('output' in bundle)) throw new Error('Expected built storage modules');
-      for (const chunk of bundle.output) {
-        if (chunk.type === 'chunk') assets.set(`/store-fixture/${identity}/src/platform/${chunk.fileName}`, chunk.code);
-      }
-    }
+  for (const identity of ['production', 'preview'] as const) {
+    const modules = await buildFixtureModules({
+      database: 'src/platform/database.ts', storage: 'src/platform/storage.ts',
+    }, '/', identity);
+    for (const [name, code] of modules) assets.set(`/store-fixture/${identity}/src/platform/${name}`, code);
   }
 });
 
 test.beforeEach(async ({ context }) => {
   await context.route('**/store-fixture/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
-    const code = assets.get(path);
+    const code = assets.get(path) ?? assets.get(path + '.js');
     if (code !== undefined) return route.fulfill({ contentType: 'text/javascript', body: code });
     if (path.endsWith('/tests/browser/')) return route.fulfill({ contentType: 'text/html', body: '<title>Store fixtures</title>' });
     return route.abort();

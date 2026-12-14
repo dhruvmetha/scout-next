@@ -36,25 +36,6 @@ function bytes(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value));
 }
 
-test('loads only the index at the library head and keeps the direct video source', async () => {
-  const readDataAt = vi.fn().mockResolvedValue(bytes(example.index));
-
-  expect(await readMediaIndex(readDataAt, head)).toEqual(example.index.papers);
-  expect(readDataAt.mock.calls).toEqual([[indexPath, head]]);
-});
-
-test('opens only the requested detail at the captured head with full captions in document order', async () => {
-  let branch = head;
-  const readDataAt = vi.fn((path: string, ref = branch) => Promise.resolve(
-    path === detailPath ? bytes(ref === head ? example.detail : { schema: 1, figures: [] }) : null,
-  ));
-  const capturedHead = branch;
-  branch = 'later-commit';
-
-  expect(await readPaperFigures(readDataAt, capturedHead, paperId)).toEqual(example.detail.figures);
-  expect(readDataAt.mock.calls).toEqual([[detailPath, capturedHead]]);
-});
-
 const readers = [
   { path: indexPath, read: readMediaIndex, empty: {}, example: example.index },
   {

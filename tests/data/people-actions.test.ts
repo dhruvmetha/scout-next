@@ -4,10 +4,9 @@ import { readPeople } from '../../src/data/formats/directories';
 import { type GitHubRequest } from '../../src/data/github';
 import { openFixtureLibrary } from '../../src/data/library';
 import { capturePeopleAction, capturePeopleUndo, writePeopleEdit, type CapturedPeopleEdit } from '../../src/data/people-actions';
-import { writePinned } from '../../src/data/pinned-write';
+import { advanceFixture } from '../fixtures';
 
 const path = 'people_database.csv';
-const target = { repo: 'example-owner/fixture-library', branch: 'main' };
 const day = '2001-02-04';
 const header = 'person_key,display_name,status,aliases,openalex_ids,date_updated,worker_column\n';
 const alias = { kind: 'follow-typed', name: '  MÍRA   Z. EXAMPLE Jr. ', suggestions: [] } as const;
@@ -30,14 +29,7 @@ function setup(text?: string) {
     const file = await session.readAt(await session.head(), path);
     return readPeople(file?.bytes ?? null).rows;
   }
-  async function worker(content: string) {
-    await writePinned({
-      target, signal: session.signal, message: 'Fixture worker update', maxAttempts: 1,
-      checkOwnership() {}, acknowledge() {}, baseline: null, local: content,
-      merge: (_read, _baseline, local) => Promise.resolve([{ path, content: local }]),
-      confirms: () => Promise.resolve(false),
-    }, git);
-  }
+  const worker = (content: string) => advanceFixture(git, { [path]: content });
   return { session, rows, worker, race };
 }
 

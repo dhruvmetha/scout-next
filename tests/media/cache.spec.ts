@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { build } from 'vite';
+import { buildFixtureModules } from '../browser/scout-server';
 
 const webp = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAgA0JaQAA3AA/vuUAAA=';
 const otherWebp = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAgA0JaQAA3AA/vv9UAA=';
@@ -14,26 +14,9 @@ declare const readImage: (options: ReadOptions) => Promise<{ body: string | null
 declare const resumeImage: () => void;
 declare const imageRequested: () => Promise<void>;
 
-const assets = new Map<string, string>();
+let assets: Map<string, string>;
 test.beforeAll(async () => {
-  const output = await build({
-    configFile: false,
-    logLevel: 'error',
-    build: {
-      write: false,
-      lib: {
-        entry: { media: 'src/data/media.ts', database: 'src/platform/database.ts' },
-        formats: ['es'],
-        fileName: (_format, entry) => entry + '.js',
-      },
-    },
-  });
-  for (const bundle of [output].flat()) {
-    if (!('output' in bundle)) throw new Error('Expected built cache modules');
-    for (const chunk of bundle.output) {
-      if (chunk.type === 'chunk') assets.set(chunk.fileName, chunk.code);
-    }
-  }
+  assets = await buildFixtureModules({ media: 'src/data/media.ts', database: 'src/platform/database.ts' });
 });
 
 test.beforeEach(async ({ context, page }) => {

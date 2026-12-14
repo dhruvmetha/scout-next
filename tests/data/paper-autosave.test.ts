@@ -5,8 +5,8 @@ import { type GitHubRequest } from '../../src/data/github';
 import { openFixtureLibrary, openInspection } from '../../src/data/library';
 import { type CapturedPaperEdit } from '../../src/data/paper-actions';
 import { createPaperAutosave } from '../../src/data/paper-autosave';
-import { writePinned } from '../../src/data/pinned-write';
 import { isRecord } from '../../src/data/json';
+import { advanceFixture } from '../fixtures';
 
 const key = 'scholar_unpushed_v1';
 const target = { repo: 'example-owner/fixture-library', branch: 'main' };
@@ -125,15 +125,10 @@ test('restores the pending list edit under the new signal and keeps the worker-a
       list: { name: 'Robots', names: ['Robots'], created: '2001-02-03', at: '2001-02-03', interest: null, deleted: false },
     },
   });
-  await writePinned({
-    target, signal: first.session.signal, message: 'Add fixture paper', maxAttempts: 1,
-    checkOwnership() {}, acknowledge() {}, baseline: null, local: null,
-    merge: () => Promise.resolve([
-      { path: 'papers_database.csv', content: metadata + 'two,Second paper,,,,,,\n' },
-      { path: 'papers_state.csv', content: state + 'two,true,,,,,,,,,,,\n' },
-    ]),
-    confirms: () => Promise.resolve(false),
-  }, git);
+  await advanceFixture(git, {
+    'papers_database.csv': metadata + 'two,Second paper,,,,,,\n',
+    'papers_state.csv': state + 'two,true,,,,,,,,,,,\n',
+  });
   const { autosave, session } = setup(git);
   expect(first.session.signal.aborted).toBe(true);
   expect(autosave.getState()).toMatchObject({ status: 'pending', restored: true });

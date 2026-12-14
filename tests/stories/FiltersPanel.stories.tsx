@@ -8,15 +8,8 @@ const meta = {
   component: FiltersPanel,
   parameters: {
     layout: 'fullscreen',
-    viewport: {
-      options: {
-        phone: { name: 'Phone', styles: { width: '390px', height: '640px' } },
-        tallPhone: { name: 'Tall phone', styles: { width: '390px', height: '820px' } },
-        wide: { name: 'Wide', styles: { width: '1180px', height: '820px' } },
-      },
-    },
   },
-  globals: { viewport: { value: 'phone' } },
+  globals: { viewport: { value: 'compactPhone' } },
   args: {
     open: true,
     interests: [
@@ -162,7 +155,7 @@ export const SearchForm: Story = {
 };
 
 export const WideForm: Story = {
-  globals: { viewport: { value: 'wide' }, theme: 'light' },
+  globals: { viewport: { value: 'iPadLandscape' }, theme: 'light' },
   play: async ({ args, canvasElement, userEvent }) => {
     const page = within(canvasElement.ownerDocument.body);
     const dialog = await page.findByRole('dialog', { name: 'Filters' });
@@ -290,12 +283,7 @@ export const NoPapersMatch: Story = {
 };
 
 export const LargestText: Story = {
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true },
   play: async ({ canvasElement }) => {
     const panel = await filters(canvasElement);
     const apply = panel.getByRole('button', { name: 'Show 1 paper' });

@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { build } from 'vite';
 import { test } from './store-fixtures';
+import { buildFixtureModules } from './scout-server';
 
 type Inputs = import('../../src/data/kept-pdfs').KeptInputs;
 type Paper = import('../../src/data/kept-pdfs').KeptPaper;
@@ -19,7 +19,7 @@ declare const progress: Set<string>;
 declare const state: { online: boolean; readingKnown: boolean; readerLoading: boolean };
 declare const paper: Paper;
 declare const record: (name: string, key: string) => Promise<unknown>;
-declare const enableNotes: (outcome?: 'timeout' | 'refused' | 'invalid' | 'remote') => Promise<void>;
+declare const enableNotes: (outcome?: 'timeout' | 'refused' | 'invalid' | 'remote', indexed?: boolean) => Promise<void>;
 declare const invalidations: number[];
 declare const noteReads: string[];
 declare const undoRemoval: () => Promise<boolean>;
@@ -32,19 +32,10 @@ const modules = {
   K: 'src/data/kept-pdfs.ts', DB: 'src/platform/database.ts', Library: 'src/data/library.ts',
   Vault: 'src/data/vault.ts', Storage: 'src/platform/storage.ts', Notes: 'src/data/formats/notes.ts', Git: 'src/data/fixture-git.ts',
 };
-const assets = new Map<string, string>();
+let assets: Map<string, string>;
 
 test.beforeAll(async () => {
-  const output = await build({
-    configFile: false, logLevel: 'error',
-    build: { write: false, lib: { entry: modules, formats: ['es'], fileName: (_format, name) => name + '.js' } },
-  });
-  for (const bundle of [output].flat()) {
-    if (!('output' in bundle)) throw new Error('Missing fixture modules');
-    for (const chunk of bundle.output) {
-      if (chunk.type === 'chunk') assets.set(chunk.fileName, chunk.code);
-    }
-  }
+  assets = await buildFixtureModules(modules);
 });
 
 test.beforeEach(async ({ context }) => {
@@ -98,13 +89,14 @@ async function open(page: Page, source = src, starred = false) {
           db.close();
         }
       },
-      async enableNotes(outcome?: 'timeout' | 'refused' | 'invalid' | 'remote') {
+      async enableNotes(outcome?: 'timeout' | 'refused' | 'invalid' | 'remote', indexed = false) {
         const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
         const generation = new AbortController();
         const vault = { key, meta: { salt: 'AAAAAAAAAAAAAAAAAAAAAA==' }, generation };
         const events = Storage.openStorageChannel('fixture-vault');
         events.onmessage = () => { generation.abort(); events.close(); };
         noteFailure = outcome === 'timeout' || outcome === 'refused' ? outcome : undefined;
+        const indexedPapers: import('../../src/data/formats/notes').NotesIndex['papers'] = {};
         if (outcome === 'remote' || outcome === 'invalid') {
           const env = await Vault.encryptJson(key, {
             v: 1, id: paper.id, entries: [{ id: 'replacement', text: 'Invented replacement note' }], annos: [], deleted: {},
@@ -112,8 +104,9 @@ async function open(page: Page, source = src, starred = false) {
           transport.send = Git.fixtureGit({
             'annotations/moons.json': JSON.stringify(outcome === 'invalid' ? { ...env, ct: 'not base64' } : env),
           });
+          if (indexed) indexedPapers[paper.id] = { updated: env.updated };
         }
-        inputs.notes = { current: () => ({ vault, index: { v: 1, papers: {} } }) };
+        inputs.notes = { current: () => ({ vault, index: { v: 1, papers: indexedPapers } }) };
       },
     });
   }, { src: source, starred, names: Object.keys(modules) });
@@ -192,12 +185,15 @@ test('resumes a queued download when the foreground reader finishes', async ({ p
   let requests = 0;
   await context.route(src, async route => { requests++; await route.fulfill({ body: pdf }); });
   await open(page, src, true);
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
   await page.evaluate(async () => {
     state.readerLoading = true;
     await K.reconcileKept(session, inputs);
   });
   expect(requests).toBe(0);
   await page.evaluate(() => { state.readerLoading = false; });
+  await page.clock.runFor(1000);
   await expect.poll(() => requests).toBe(1);
 });
 
@@ -405,15 +401,15 @@ test('does not substitute an empty record for existing notes when the remote fil
   expect(result.after).toEqual(result.before);
 });
 
-for (const outcome of ['timeout', 'refused', 'invalid'] as const) {
-  test(`never caches an empty note after a remote ${outcome}`, async ({ page }) => {
+for (const [outcome, indexed] of [['timeout', false], ['refused', false], ['invalid', false], ['invalid', true]] as const) {
+  test(`never caches a note after a remote ${outcome}${indexed ? ' for an indexed paper' : ''}`, async ({ page }) => {
     await open(page, src, true);
-    expect(await page.evaluate(async outcome => {
+    expect(await page.evaluate(async ({ outcome, indexed }) => {
       state.readerLoading = true;
-      await enableNotes(outcome);
+      await enableNotes(outcome, indexed);
       await K.reconcileKept(session, inputs);
       return { reads: noteReads, row: await record('files', 'moons.json') };
-    }, outcome)).toEqual({ reads: ['moons'], row: undefined });
+    }, { outcome, indexed })).toEqual({ reads: ['moons'], row: undefined });
   });
 }
 

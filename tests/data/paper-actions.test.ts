@@ -4,7 +4,7 @@ import { fixtureGit } from '../../src/data/fixture-git';
 import { openFixtureLibrary } from '../../src/data/library';
 import { openListMetadata } from '../../src/data/list-metadata';
 import { createPaperActions, writePaperEdit, type CapturedPaperEdit } from '../../src/data/paper-actions';
-import { writePinned } from '../../src/data/pinned-write';
+import { advanceFixture } from '../fixtures';
 
 const metadata = 'id,title,arxiv_id,doi,source_ref,machine_strengths,machine_topics,machine_pdf_url\n';
 const state = 'id,is_read,is_starred,user_lists,user_notes,theme_groups,is_hidden,pdf_url,match_strengths,topics_removed,pdf_removed,hide_reason,is_passed\n';
@@ -45,15 +45,7 @@ function setup(owner = '') {
     await writePaperEdit(session, edit, canonicalInterest);
   }
 
-  async function compete(path: string, content: string) {
-    await writePinned({
-      target: { repo: 'example-owner/fixture-library', branch: 'main' }, signal: session.signal,
-      message: 'Competing fixture edit', maxAttempts: 1, checkOwnership() {}, acknowledge() {},
-      baseline: null, local: null,
-      merge: () => Promise.resolve([{ path, content }]),
-      confirms: () => Promise.resolve(false),
-    }, session.request);
-  }
+  const compete = (path: string, content: string) => advanceFixture(session.request, { [path]: content });
 
   return { git, session, queued, actions, view, flush, compete };
 }

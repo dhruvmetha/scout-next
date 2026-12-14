@@ -230,8 +230,9 @@ declare function chatSync(id: string): Promise<void>;
 declare const ScoutLibrary: typeof import('../../src/data/library');
 declare const ScoutVault: typeof import('../../src/data/vault');
 declare const ScoutNotes: typeof import('../../src/data/formats/notes');
-declare const ScoutWriter: typeof import('../../src/data/pinned-write');
-declare const ScoutPapers: typeof import('../../src/data/formats/papers');
+type CapturedPaperEdit = import('../../src/data/paper-actions').CapturedPaperEdit;
+declare const ScoutPaperActions: typeof import('../../src/data/paper-actions');
+declare const ScoutCatalog: typeof import('../../src/data/catalog');
 declare const readSet: ReadonlySet<string>;
 
 type LocalFile = { env: { v: number; iv: string; ct: string; updated: string }; sha: null; base: string | null; dirty: boolean };
@@ -395,19 +396,17 @@ async function filledProfile({ context, scoutBuild }: {
             tx => tx.objectStore('files').put({ env, sha: null, base: envelope.updated, dirty: true }, noteFile));
           await library.flushNotes({ key, meta: vault, generation: new AbortController() });
         }
-        await ScoutWriter.writePinned({
-          target: { repo: 'example-owner/fixture-library', branch: 'main' }, signal: new AbortController().signal,
-          message: 'Mark the fixture paper read', maxAttempts: 2, baseline: new Map(), local: new Map([[firstPaper, { is_read: 'true' }]]),
-          checkOwnership() {}, acknowledge() {}, confirms: () => Promise.resolve(false),
-          async merge(read, baseline, local) {
-            const metadata = await read('papers_database.csv');
-            const state = await read('papers_state.csv');
-            if (!metadata || !state) throw new Error('Paper pair is missing');
-            const pair = ScoutPapers.readPaperPair(metadata.bytes, state.bytes);
-            const edit = ScoutPapers.mergePaperEdits(pair, baseline, local, { interest: name => name });
-            return [{ path: edit.file, content: new TextDecoder().decode(edit.bytes) }];
-          },
-        }, library.request);
+        const catalog = await ScoutCatalog.loadCatalog(library);
+        const paper = catalog.papers.find(({ id }) => id === firstPaper);
+        if (!paper) throw new Error('Missing paper for the read action');
+        const edits: CapturedPaperEdit[] = [];
+        const canonicalInterest = (name: string) => name;
+        const actions = ScoutPaperActions.createPaperActions(library, edit => { edits.push(edit); }, canonicalInterest);
+        const view = { ...catalog, paper, scope: {} };
+        actions.begin(view, { kind: 'read' })?.commit(view);
+        const edit = edits[0];
+        if (!edit) throw new Error('Missing read action');
+        await ScoutPaperActions.writePaperEdit(library, edit, canonicalInterest);
         const blob = await ScoutDatabase.databaseTransaction(pdfs, ['files'], 'readonly', tx => tx.objectStore('files').get(upload));
         return {
           head, value, versions: [db.version, pdfs.version, chats.version], extractable: key.extractable,

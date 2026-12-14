@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, spyOn, within } from 'storybook/test';
+import { expect, within } from 'storybook/test';
 import { SplitView } from '../../src/ui/SplitView';
 
 const meta = {
@@ -11,27 +11,7 @@ const meta = {
     detail: <section aria-label="Paper detail"><button type="button">Read summary</button></section>,
   },
   decorators: [(Story) => <><Story /><button type="button">After panes</button></>],
-  parameters: {
-    viewport: {
-      options: {
-        belowSplit: { name: '819 px', styles: { width: '819px', height: '1180px' } },
-        iPad: { name: 'iPad portrait', styles: { width: '820px', height: '1180px' } },
-        iPadLandscape: { name: 'iPad landscape', styles: { width: '1180px', height: '820px' } },
-        sidewaysPhone: { name: 'Sideways phone', styles: { width: '844px', height: '390px' } },
-        wide: { name: 'Wide', styles: { width: '1440px', height: '900px' } },
-      },
-    },
-  },
-  beforeEach: () => {
-    if (matchMedia('(pointer: coarse) and (hover: none)').matches) return;
-
-    // The desktop runner supplies the viewport while the fixture supplies touch input.
-    const match = window.matchMedia.bind(window);
-    const touch = spyOn(window, 'matchMedia').mockImplementation((query) =>
-      match(query.replace('(pointer: coarse) and (hover: none) and ', '')),
-    );
-    return () => { touch.mockRestore(); };
-  },
+  parameters: { touchViewport: true },
 } satisfies Meta<typeof SplitView>;
 
 export default meta;
@@ -63,7 +43,7 @@ const twoPanes: Story['play'] = async ({ canvasElement, userEvent }) => {
 
 export const ListOnly: Story = {
   args: { active: 'list' },
-  globals: { viewport: { value: 'wide' } },
+  globals: { viewport: { value: 'desktop' } },
   play: onePane,
 };
 
@@ -89,6 +69,6 @@ export const SidewaysPhone: Story = {
 
 export const WidePaper: Story = {
   args: { active: 'paper' },
-  globals: { viewport: { value: 'wide' } },
+  globals: { viewport: { value: 'desktop' } },
   play: onePane,
 };

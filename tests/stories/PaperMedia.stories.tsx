@@ -21,12 +21,6 @@ const meta = {
   component: PaperMedia,
   parameters: {
     layout: 'fullscreen',
-    viewport: {
-      options: {
-        phone: { name: 'Phone', styles: { width: '390px', height: '844px' } },
-        desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' } },
-      },
-    },
   },
   globals: { viewport: { value: 'phone' } },
   beforeEach: ({ args, canvasElement }) => {
@@ -124,12 +118,7 @@ export const CollapsedCaption: Story = {
 export const ExpandedCaption: Story = {
   args: captionArgs,
   globals: { theme: 'light' },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previousSize = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previousSize; };
-  },
+  parameters: { largeText: true },
   play: async ({ canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
     const caption = canvas.getByText(figure.caption, { exact: true });

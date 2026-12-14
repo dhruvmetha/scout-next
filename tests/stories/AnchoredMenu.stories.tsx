@@ -9,7 +9,6 @@ const meta = {
   component: AnchoredMenu,
   parameters: {
     layout: 'fullscreen',
-    viewport: { options: { phone: { name: 'Phone', styles: { width: '390px', height: '320px' } } } },
   },
   args: {
     trigger: <Button variant="secondary">Sort</Button>,
@@ -44,7 +43,7 @@ export const Closed: Story = {
 
 export const NearViewportEdge: Story = {
   args: { open: true },
-  globals: { viewport: { value: 'phone' } },
+  globals: { viewport: { value: 'menuPhone' } },
   render: (args) => <div dir="rtl"><AnchoredMenu {...args} /></div>,
   play: async ({ canvasElement }) => {
     const menu = await within(canvasElement.ownerDocument.body).findByRole('menu');
@@ -99,7 +98,7 @@ export const DisabledItem: Story = {
 };
 
 export const LongMenu: Story = {
-  globals: { viewport: { value: 'phone' } },
+  globals: { viewport: { value: 'menuPhone' } },
   args: {
     open: true,
     items: Array.from({ length: 12 }, (_, index) => {

@@ -24,13 +24,7 @@ export const Folded: Story = {
 
 export const Open: Story = {
   globals: { theme: 'light', viewport: { value: 'iphone12', isRotated: false } },
-  parameters: { viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
-  beforeEach: ({ canvasElement }) => {
-    const { style } = canvasElement.ownerDocument.documentElement;
-    const previous = style.fontSize;
-    style.fontSize = '150%';
-    return () => { style.fontSize = previous; };
-  },
+  parameters: { largeText: true, viewport: { options: { iphone12: INITIAL_VIEWPORTS.iphone12 } } },
   play: async ({ canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByText(label));

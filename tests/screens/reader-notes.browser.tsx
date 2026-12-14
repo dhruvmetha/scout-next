@@ -5,9 +5,9 @@ import { type GitHubRequest } from '../../src/data/github';
 import { isRecord } from '../../src/data/json';
 import { openFixtureLibrary } from '../../src/data/library';
 import { openReaderNotes } from '../../src/data/reader-notes';
-import { writePinned } from '../../src/data/pinned-write';
 import { createVault, decryptJson, encryptJson } from '../../src/data/vault';
 import { databaseTransaction, openDatabase } from '../../src/platform/database';
+import { advanceFixture } from '../fixtures';
 
 const a = 'example-a';
 const b = 'example-b';
@@ -60,15 +60,8 @@ async function local(name: string) {
   return { row, value: await decryptJson(key, row.env) };
 }
 
-async function compete(session: ReturnType<typeof openFixtureLibrary>, git: GitHubRequest, name: string, value: object) {
-  const content = JSON.stringify(await encryptJson(key, value));
-  await writePinned({
-    target: { repo: 'example-owner/fixture-library', branch: 'main' }, signal: session.signal,
-    message: 'Competing fixture edit', maxAttempts: 1, baseline: null, local: null,
-    checkOwnership() {}, acknowledge() {},
-    merge: () => Promise.resolve([{ path: 'annotations/' + name, content }]),
-    confirms: () => Promise.resolve(false),
-  }, git);
+async function compete(git: GitHubRequest, name: string, value: object) {
+  await advanceFixture(git, { ['annotations/' + name]: JSON.stringify(await encryptJson(key, value)) });
 }
 
 function pauseCrypto(method: 'encrypt' | 'decrypt') {
@@ -319,7 +312,7 @@ test('Undo can publish deletion of a note near the encrypted size limit', async 
 
 test('Undo preserves a newer remote edit when the pinned save retries', async () => {
   let advance: (() => Promise<void>) | undefined;
-  const { notes, session, git } = await fixture({ [paperName]: paperData }, async (send, url, init) => {
+  const { notes, git } = await fixture({ [paperName]: paperData }, async (send, url, init) => {
     if (init?.method === 'PATCH' && advance) {
       const change = advance;
       advance = undefined;
@@ -333,7 +326,7 @@ test('Undo preserves a newer remote edit when the pinned save retries', async ()
   if (!previous?.updated) throw new Error('Missing fixture edit clock');
   const updated = new Date(Date.parse(previous.updated) + 1).toISOString();
   const remote = { ...previous, updated, text: 'Other device' };
-  advance = () => compete(session, git, paperName, { ...paperData, entries: [remote] });
+  advance = () => compete(git, paperName, { ...paperData, entries: [remote] });
 
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(updated) + 1000);
   const undone = await notes.undo(saved.operationId);
@@ -347,7 +340,7 @@ test.each([
 ])('color Undo preserves a competing edit to the %s during pinned retry', async (_kind, label, expected) => {
   let advance: (() => Promise<void>) | undefined;
   const index = { v: 1, papers: {}, colors: { red: 'Original' }, colorsUpdated: at };
-  const { notes, session, git } = await fixture({ [indexName]: index }, async (send, url, init) => {
+  const { notes, git } = await fixture({ [indexName]: index }, async (send, url, init) => {
     if (init?.method === 'PATCH' && advance) {
       const change = advance;
       advance = undefined;
@@ -359,7 +352,7 @@ test.each([
   await renamed.sync;
   const current = readNotesIndex((await local(indexName)).value);
   const clock = new Date(Date.parse(current.colorsUpdated ?? '') + 1).toISOString();
-  advance = () => compete(session, git, indexName, {
+  advance = () => compete(git, indexName, {
     ...current, colors: { red: label, blue: 'Keep' }, colorsUpdated: clock,
   });
 

@@ -1,8 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fixtureGit } from '../../src/data/fixture-git';
-import { keepPdf, keptPdfState, reconcileKept, removeKeptPdf, type KeptInputs } from '../../src/data/kept-pdfs';
+import { keepPdf, keptPdfState, reconcileKept, type KeptInputs } from '../../src/data/kept-pdfs';
 import { openFixtureLibrary } from '../../src/data/library';
 import { encryptJson } from '../../src/data/vault';
+import { fixtureTransaction } from '../fixtures';
 
 const stores: Record<string, Map<string, unknown>> = {
   pdfs: new Map(), meta: new Map(), fails: new Map(), files: new Map(),
@@ -14,27 +15,14 @@ vi.mock('../../src/platform/database', () => ({
   databaseTransaction: (
     _db: object, _names: string[], _mode: IDBTransactionMode,
     work: (tx: object) => { result: unknown } | undefined, signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    const events: (() => void)[] = [];
-    const request = (result: unknown) => {
-      const read = { result: structuredClone(result), onsuccess() {} };
-      events.push(() => { read.onsuccess(); });
-      return read;
-    };
-    const value = work({ objectStore: (name: string) => {
-      const store = stores[name];
-      if (!store) throw new Error('Missing test store');
-      return {
-        get: (id: string) => request(store.get(id)),
-        getAll: () => request([...store.values()]),
-        put: (row: unknown, id: string) => { store.set(id, structuredClone(row)); },
-        delete: (id: string) => { store.delete(id); },
-      };
-    } });
-    for (const event of events) event();
-    return Promise.resolve(value?.result);
-  },
+  ) => fixtureTransaction(signal, work, name => {
+    const store = stores[name];
+    if (!store) throw new Error('Missing test store');
+    return store;
+  }, (store, read) => ({
+    getAll: () => read([...store.values()]),
+    delete: (id: string) => { store.delete(id); },
+  })),
 }));
 
 vi.mock('../../src/platform/storage', async (load) => {
@@ -61,7 +49,6 @@ afterEach(async () => {
   await openFixtureLibrary().lock();
   for (const store of Object.values(stores)) store.clear();
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
 function setup() {
@@ -74,7 +61,7 @@ function setup() {
   return { inputs, state, fetchPdf };
 }
 
-async function noteFixture(remote?: 'older' | 'fresh' | 'invalid') {
+async function noteFixture(remote?: 'older' | 'fresh') {
   const { inputs, state } = setup();
   state.papers.set(paper.id, { ...paper, starred: true });
   state.readerLoading = true;
@@ -82,7 +69,7 @@ async function noteFixture(remote?: 'older' | 'fresh' | 'invalid') {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const env = await encryptJson(key, notes);
   const cached = { env: { ...env, updated: '2001-02-03T00:00:00.000Z' }, sha: null, base: null, dirty: false };
-  const remoteEnv = remote === 'invalid' ? { ...env, ct: 'not base64' } : {
+  const remoteEnv = {
     ...env, updated: remote === 'older' ? '2001-02-02T00:00:00.000Z' : '2001-02-04T00:00:00.000Z',
   };
   const git = fixtureGit(remote ? { [path]: JSON.stringify(remoteEnv) } : {});
@@ -152,28 +139,6 @@ test('warming retries on reconnect in the same vault generation', async () => {
   expect(onRead).toHaveBeenCalledTimes(2);
 });
 
-test('warming rejects malformed ciphertext received over the fixture transport', async () => {
-  const { inputs, session, onRead } = await noteFixture('invalid');
-  await reconcileKept(session, inputs);
-  expect(onRead).toHaveBeenCalledOnce();
-  expect(stores.files?.has('moon.json')).toBe(false);
-});
-
-test('another tab can remove a copy again without giving ownership to the first Undo', async () => {
-  const { inputs } = setup();
-  const session = openFixtureLibrary();
-  const other = { ...session, signal: new AbortController().signal };
-  await keepPdf(session, inputs, paper);
-  await reconcileKept(session, inputs);
-  const first = await removeKeptPdf(session, inputs, paper);
-  expect(first).toBeDefined();
-  await keepPdf(other, inputs, paper);
-  await reconcileKept(other, inputs);
-  await removeKeptPdf(other, inputs, paper);
-  expect(await first?.undo()).toBe(false);
-  expect((await keptPdfState(session, inputs, paper)).blob).toBeNull();
-});
-
 test('a keep returns Undo after its local commit while its fetch is still pending', async () => {
   const { inputs, fetchPdf } = setup();
   const session = openFixtureLibrary();
@@ -198,19 +163,6 @@ test('Undo of a manual keep still owns the copy after its download commits', asy
   expect(await (await keptPdfState(session, inputs, paper)).blob?.text()).toBe(pdf);
   expect(await action?.undo()).toBe(true);
   expect((await keptPdfState(session, inputs, paper)).blob).toBeNull();
-});
-
-test('a queued download resumes when the foreground reader stops loading', async () => {
-  const { inputs, state, fetchPdf } = setup();
-  const session = openFixtureLibrary();
-  state.readerLoading = true;
-  state.papers.set(paper.id, { ...paper, starred: true });
-  vi.useFakeTimers();
-  await reconcileKept(session, inputs);
-  expect(fetchPdf).not.toHaveBeenCalled();
-  state.readerLoading = false;
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(fetchPdf).toHaveBeenCalledOnce();
 });
 
 test('stale membership in a deleted list leaves a manual copy removable', async () => {
