@@ -333,13 +333,19 @@ async function filledProfile({ context, scoutBuild }: {
     await classic.locator('[data-hw="written"]').dispatchEvent('pointerdown', { pointerType: 'pen' });
     const pad = classic.getByLabel('Writing area');
     await expect(pad).toBeVisible();
-    await pad.evaluate(el => {
-      const { left, top, width } = el.getBoundingClientRect();
-      for (const [type, x] of [['pointerdown', 0.25], ['pointermove', 0.5], ['pointerup', 0.75]] as const) {
-        el.dispatchEvent(new PointerEvent(type, { pointerType: 'pen', pointerId: 1, bubbles: true,
-          clientX: left + x * width, clientY: top + width / 8, button: 0, pressure: 0.5 }));
+    // Classic shows the pad before editHandwritten finishes. A stroke drawn on a pad it has not adopted yet is
+    // dropped and adds no path, so draw again only while the stroke is missing.
+    const strokes = hand.strokes.length;
+    await expect.poll(() => pad.evaluate((el, strokes) => {
+      if (el.querySelectorAll('svg path').length === strokes) {
+        const { left, top, width } = el.getBoundingClientRect();
+        for (const [type, x] of [['pointerdown', 0.25], ['pointermove', 0.5], ['pointerup', 0.75]] as const) {
+          el.dispatchEvent(new PointerEvent(type, { pointerType: 'pen', pointerId: 1, bubbles: true,
+            clientX: left + x * width, clientY: top + width / 8, button: 0, pressure: 0.5 }));
+        }
       }
-    });
+      return el.querySelectorAll('svg path').length;
+    }, strokes)).toBe(strokes + 1);
     await classic.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(pad).toBeHidden();
     await expect.poll(readSaved, { timeout: 15_000 }).toMatchObject({ entries: [
@@ -447,7 +453,8 @@ async function filledProfile({ context, scoutBuild }: {
     await expect.poll(readSaved, { timeout: 15_000 }).toMatchObject({
       entries: [...classicSaved.entries, { text: nextNote.text }, { text: lastText }],
     });
-    const final = await rollback.evaluate(async ({ noteFile, uploadFile, upload, chatPath }) => {
+    // Classic can publish the note before its index count, so read until both have landed.
+    const readFinal = () => rollback.evaluate(async ({ noteFile, uploadFile, upload, chatPath }) => {
       const published = await ghNoteRead(noteFile);
       const index = await ghNoteRead('_index.json');
       const uploadState = await ghNoteRead(uploadFile);
@@ -462,12 +469,12 @@ async function filledProfile({ context, scoutBuild }: {
       };
     }, { noteFile, uploadFile, upload, chatPath });
     const visibleAnnotation = { ...annotation, note: '' };
-    expect(final).toMatchObject({
+    await expect.poll(readFinal, { timeout: 15_000 }).toMatchObject({
       published: { entries: [...classicSaved.entries, { text: nextNote.text }, { text: lastText }], annos: [visibleAnnotation] },
       index: { papers: { [firstPaper]: { g: 4, c: 1 }, 'example-zero': zero }, colors: { orange: 'Private orange label' } },
       uploadState: uploadFacts, pending: { dirty: false }, pdf, paperTitle: 'Folding a model moon', markedRead: true,
     });
-    expect(final.outbox).toEqual(read.outbox);
+    expect((await readFinal()).outbox).toEqual(read.outbox);
     const tip = await server.files(await server.head());
     expect(Object.keys(tip).sort()).toEqual(Object.keys(await server.files(before)).sort());
     expect(tip).toMatchObject(oldFiles);
